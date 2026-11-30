@@ -1,3 +1,7 @@
+// ===============================================
+//  スーパー買い物カート  - server.js
+//  Node.js + Express + Socket.io
+// ===============================================
 const express = require('express');
 const http = require('http');
 const path = require('path');
@@ -6,784 +10,666 @@ const { Server } = require('socket.io');
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
-const PORT = process.env.PORT || 3000;
-
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
-app.get('/healthz', (req, res) => res.send('ok'));
 
-// ---------- 定数 ----------
-// マップ: ブロック配置による固定の宇宙船 (41 x 27)。部屋・通路・柱・斜めブロックで構成
-const CELL = 50, COLS = 41, ROWS = 27;
-const W = COLS * CELL, H = ROWS * CELL;
-const CX = (COLS - 1) / 2, CY = (ROWS - 1) / 2;  // 中央セル (20, 13) = カフェテリアの中心 (緊急会議ボタン)
-const GHOST_MULT = 1.5;                          // 幽霊の移動速度倍率 (壁も通り抜け可能)
-const TICK_RATE = 30;
-const GAME_MS = 10 * 60 * 1000;
-const SPEED = 230, SPEED_CORE = 130, PR = 16, REACH = 70;
-const SLOT_MAX = 3, MIN_PLAYERS = 2, MAX_PLAYERS = 10, MAX_IMPOSTERS = 3;
-const KILL_RANGE = 95, REPORT_RANGE = 110, BTN_RANGE = 90;
-const KILL_CD = 20000, FIRST_KILL_CD = 15000, SAB_CD = 45000, SAB_PCT = 5;
-const BTN_LOCK = 10000;
-const DISCUSS_MS = 20000, VOTE_MS = 30000, END_AUTO_MS = 25000;
-const RESULT_EJ_MS = 9500;   // 追放あり: 票の集計表示(約3秒) + 宇宙追放アニメ(約6秒)
-const RESULT_NO_MS = 4500;   // 追放なし
-const REVEAL_MS = 5800;      // ロール発表アニメの長さ (この間は全員停止・タイマー停止)
-const KILL_FX_MS = 2000;     // キル演出の長さ (加害者・被害者のみ停止)
-const ACTIVE_TASKS = 3, ACTION_MIN = 60;
-const MIN_MINI = { weld: 6000, seq: 700, alt: 1200, space: 800 }; // ミニゲーム最短受理時間
-const MINI_TIMEOUT = 90000;
+const PORT = process.env.PORT || 3000;
+const TOTAL_RACERS = 12;   // 1試合は必ず12人（足りない分はCPU）
+const LAPS = 3;
+const TICK_MS = 50;        // 20回/秒
+const HALF_W = 14;         // コースの半分の幅
+const FINISH_WAIT = 30000; // 最初の人がゴールしてから最大30秒
 
-const cp = (c, r) => ({ x: c * CELL + CELL / 2, y: r * CELL + CELL / 2 });
-const ITEM_NAME = { fuse: 'ヒューズ', battery: 'バッテリー', core: 'プラズマコア' };
-const COLORS = ['#ff6b6b', '#4dabf7', '#51cf66', '#ffd43b', '#cc5de8', '#ff922b', '#22b8cf', '#f783ac', '#a9e34b', '#c08457'];
-// 頭の上のアクセサリー
-const ACCS = ['none', 'duck', 'poop', 'crown', 'halo', 'tophat', 'sprout'];
-
-// ---------- タスクプール（全15個。固定の宇宙船マップ上の決まった場所） ----------
-// kind: carry(運搬) / weld(溶接) / seq(数字順押し) / alt(K/O交互連打) / space(SPACE連打)
-// goal: 画面右側の「次にやること」リストに出す簡潔な目標文
-const TASK_BASE = [
-  { id: 1,  name: 'プラズマコアの搬入',   goal: 'プラズマコアを運ぶ',     pct: 20, kind: 'carry', item: 'core',    icon: '⚛️' },
-  { id: 2,  name: 'ヒューズの装着',       goal: 'ヒューズを運ぶ',         pct: 10, kind: 'carry', item: 'fuse',    icon: '🔌' },
-  { id: 3,  name: '予備バッテリーの装着', goal: 'バッテリーを運ぶ',       pct: 10, kind: 'carry', item: 'battery', icon: '🔋' },
-  { id: 4,  name: '外壁フレーム溶接',     goal: '外壁フレームを溶接する', pct: 10, kind: 'weld',  icon: '🔥' },
-  { id: 5,  name: '駆動アームの溶接',     goal: '駆動アームを溶接する',   pct: 10, kind: 'weld',  icon: '🦾' },
-  { id: 6,  name: '配電盤の番号入力',     goal: '配電盤の番号を入力する', pct: 5,  kind: 'seq',   icon: '🔢' },
-  { id: 7,  name: 'パスコード入力',       goal: 'パスコードを入力する',   pct: 5,  kind: 'seq',   icon: '🔐' },
-  { id: 8,  name: 'コンテナ番号の照合',   goal: 'コンテナ番号を照合する', pct: 5,  kind: 'seq',   icon: '📦' },
-  { id: 9,  name: '冷却ファンの回転',     goal: '冷却ファンを回す',       pct: 5,  kind: 'alt',   n: 20, icon: '🌀' },
-  { id: 10, name: '発電機のクランク',     goal: '発電機を回す',           pct: 10, kind: 'alt',   n: 30, icon: '⚙️' },
-  { id: 11, name: 'ポンプの加圧',         goal: 'ポンプを加圧する',       pct: 5,  kind: 'alt',   n: 16, icon: '🛢️' },
-  { id: 12, name: '配線の張り替え',       goal: '配線を張り替える',       pct: 5,  kind: 'space', n: 6,  icon: '🧵' },
-  { id: 13, name: 'バルブの調整',         goal: 'バルブを調整する',       pct: 5,  kind: 'space', n: 8,  icon: '🎛️' },
-  { id: 14, name: 'アンテナの調整',       goal: 'アンテナを調整する',     pct: 5,  kind: 'space', n: 6,  icon: '📡' },
-  { id: 15, name: '点火システムの調整',   goal: '点火システムを調整する', pct: 5,  kind: 'space', n: 10, icon: '🚀' },
-];
-
-// ---------- 乱数ユーティリティ ----------
-const rand = (n) => Math.floor(Math.random() * n);
-function shuffle(a) {
-  for (let i = a.length - 1; i > 0; i--) { const j = rand(i + 1); [a[i], a[j]] = [a[j], a[i]]; }
-  return a;
-}
-
-// ---------- 宇宙船マップ (ブロック配置による固定マップ) ----------
-// grid[r][c]: false=床 / true=壁ブロック / 'A''B''C''D'=斜めブロック(三角形の壁)
-//   A=左上が壁 / B=右上が壁 / C=左下が壁 / D=右下が壁 (斜辺の反対側が床)
-// 各部屋の四隅は斜めブロックで面取りされる。中央のカフェテリア中心(3x3)は絶対に壁を置かない。
-const ROOMS = [ // [c0, r0, c1, r1]
-  { n: 'ブリッジ',         r: [16, 2, 24, 5] },
-  { n: 'ナビゲーション',   r: [2, 2, 9, 6] },
-  { n: '通信室',           r: [31, 2, 38, 6] },
-  { n: 'エンジンルーム',   r: [2, 9, 9, 17] },
-  { n: 'カフェテリア',     r: [14, 9, 26, 17] },
-  { n: 'リアクター',       r: [31, 9, 38, 17] },
-  { n: '医務室',           r: [2, 20, 9, 24] },
-  { n: '貨物室',           r: [16, 21, 24, 24] },
-  { n: '兵器室',           r: [31, 20, 38, 24] },
-];
-const CORRIDORS = [
-  [19, 6, 21, 8], [19, 18, 21, 20], [10, 12, 13, 14], [27, 12, 30, 14],   // カフェテリアから四方へ
-  [4, 7, 6, 8], [33, 7, 35, 8], [4, 18, 6, 19], [33, 18, 35, 19],         // 左右の縦通路
-  [10, 3, 15, 5], [25, 3, 30, 5], [10, 21, 15, 23], [25, 21, 30, 23],     // 上下の横通路
-];
-const PILLARS = [ // 柱・テーブルなどの壁ブロック
-  [17, 11, 17, 11], [23, 11, 23, 11], [17, 15, 17, 15], [23, 15, 23, 15], // カフェテリアのテーブル
-  [4, 12, 5, 14], [35, 12, 36, 14],                                        // エンジン / リアクターの機械
-];
-const TASK_POS = { 1: [36, 11], 2: [4, 4], 3: [36, 4], 4: [18, 23], 5: [3, 11], 6: [18, 4], 7: [22, 4], 8: [22, 23],
-  9: [34, 16], 10: [7, 16], 11: [4, 22], 12: [15, 14], 13: [25, 11], 14: [12, 4], 15: [36, 22] };
-const STATION_POS = { core: [7, 10], fuse: [32, 10], battery: [8, 21] };
-
-const roomName = (c, r) => { const o = ROOMS.find(o => c >= o.r[0] && c <= o.r[2] && r >= o.r[1] && r <= o.r[3]); return o ? o.n : '通路'; };
-
-function buildShip() {
-  const grid = Array.from({ length: ROWS }, () => Array(COLS).fill(true));
-  const carve = (c0, r0, c1, r1, v = false) => { for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) grid[r][c] = v; };
-  ROOMS.forEach(o => carve(...o.r));
-  CORRIDORS.forEach(r => carve(...r));
-  ROOMS.forEach(o => { const [c0, r0, c1, r1] = o.r; grid[r0][c0] = 'A'; grid[r0][c1] = 'B'; grid[r1][c0] = 'C'; grid[r1][c1] = 'D'; });
-  PILLARS.forEach(r => carve(...r, true));
-  const button = cp(CX, CY);
-  const stations = {}, stationLoc = {};
-  for (const k in STATION_POS) { stations[k] = cp(...STATION_POS[k]); stationLoc[k] = roomName(...STATION_POS[k]); }
-  const taskDefs = TASK_BASE.map(d => ({ ...d, ...cp(...TASK_POS[d.id]), loc: roomName(...TASK_POS[d.id]) }));
-  // 検証: 中央3x3が床 / 設備が床 / 全設備がボタンから到達可能
-  for (let r = CY - 1; r <= CY + 1; r++) for (let c = CX - 1; c <= CX + 1; c++) if (grid[r][c] !== false) throw new Error('center must be open');
-  const seen = new Set([CY * COLS + CX]), q = [[CX, CY]];
-  for (let i = 0; i < q.length; i++) {
-    const [c, r] = q[i];
-    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const nc = c + dc, nr = r + dr;
-      if (nc < 0 || nr < 0 || nc >= COLS || nr >= ROWS || grid[nr][nc] !== false || seen.has(nr * COLS + nc)) continue;
-      seen.add(nr * COLS + nc); q.push([nc, nr]);
-    }
+// ---------- マップ（制御点をなめらかにつないでコースにする） ----------
+const MAPS = [
+  {
+    name: 'ショッピングモール店内', theme: 'store', desc: '商品棚の間をかけぬける定番コース',
+    ctrl: [[0, 0], [150, 0], [230, 30], [260, 110], [220, 180], [150, 190], [110, 240], [130, 320], [60, 360],
+      [-40, 340], [-90, 270], [-60, 200], [-120, 140], [-130, 60], [-80, 10]]
+  },
+  {
+    name: '屋上駐車場', theme: 'parking', desc: '夕焼けの屋上。長い直線とヘアピン',
+    ctrl: [[0, 0], [200, 0], [280, 40], [290, 120], [230, 160], [120, 150], [60, 190], [70, 270], [160, 300],
+      [260, 290], [320, 340], [290, 420], [150, 430], [0, 420], [-80, 360], [-90, 200], [-70, 80], [-50, 20]]
+  },
+  {
+    name: '巨大倉庫', theme: 'warehouse', desc: '段ボールだらけの薄暗い倉庫。急カーブ多め',
+    ctrl: [[0, 0], [120, -20], [200, 20], [210, 100], [150, 140], [80, 120], [30, 160], [40, 240], [120, 260],
+      [200, 240], [260, 280], [250, 360], [160, 400], [40, 390], [-60, 340], [-100, 250], [-80, 160], [-110, 80], [-70, 20]]
   }
-  for (const d of [...taskDefs, ...Object.values(stations)]) {
-    const c = Math.floor(d.x / CELL), r = Math.floor(d.y / CELL);
-    if (grid[r][c] !== false || !seen.has(r * COLS + c)) throw new Error('unreachable facility at ' + c + ',' + r);
-  }
-  return { grid, button, stations, stationLoc, taskDefs };
-}
-const SHIP = buildShip();
+];
 
-function applyLayout(room) {
-  room.grid = SHIP.grid;
-  room.rows = SHIP.grid.map(row => row.map(v => (v === true ? '1' : v === false ? '0' : v)).join(''));
-  room.button = SHIP.button;
-  room.stations = SHIP.stations;
-  room.stationLoc = SHIP.stationLoc;
-  room.taskDefs = SHIP.taskDefs;
-}
+const COLORS = ['#e53935', '#1e88e5', '#43a047', '#fdd835', '#8e24aa', '#fb8c00',
+  '#00acc1', '#d81b60', '#6d4c41', '#3949ab', '#7cb342', '#546e7a'];
+const CPU_NAMES = ['特売ハンター', 'カゴ職人', 'レジ打ち名人', '試食マニア', '半額シール', 'エコバッグ',
+  'ポイント5倍', '閉店ガラガラ', 'お一人様1点', '冷凍食品', 'カートの鬼', '買い忘れ'];
+const GUARD = new Set(['banana', 'tuna', 'egg']); // 後ろにつけてガードできるアイテム
+const EFF = { spin: 1300, egg: 800, wax: 1600, crash: 700, stop: 2500, dark: 3000, flour: 3500, boost: 1500, giant: 6000 };
 
-const cellAt = (room, c, r) => (c < 0 || r < 0 || c >= COLS || r >= ROWS) ? true : room.grid[r][c];
-const defOf = (room, id) => room.taskDefs.find(d => d.id === id);
-
-function mapPayload(room) {
-  return {
-    W, H, CELL, rows: room.rows, BUTTON: room.button, STATIONS: room.stations, SLOC: room.stationLoc,
-    TASKS: room.taskDefs.map(d => ({ id: d.id, name: d.name, goal: d.goal, loc: d.loc, pct: d.pct, kind: d.kind, item: d.item || null, n: d.n || 0, icon: d.icon, x: d.x, y: d.y })),
+// =====================================================
+//  コース計算・カートの動き（index.html と同じ処理）
+// =====================================================
+function crPoint(p0, p1, p2, p3, t) { // centripetal Catmull-Rom
+  const d = (p, q) => Math.pow(Math.hypot(q[0] - p[0], q[1] - p[1]), 0.5) || 1e-4;
+  const t0 = 0, t1 = t0 + d(p0, p1), t2 = t1 + d(p1, p2), t3 = t2 + d(p2, p3);
+  const tt = t1 + (t2 - t1) * t;
+  const L = (a, b, ta, tb) => {
+    const u = (tb - tt) / (tb - ta), v = (tt - ta) / (tb - ta);
+    return [u * a[0] + v * b[0], u * a[1] + v * b[1]];
   };
+  const A1 = L(p0, p1, t0, t1), A2 = L(p1, p2, t1, t2), A3 = L(p2, p3, t2, t3);
+  const B1 = L(A1, A2, t0, t2), B2 = L(A2, A3, t1, t3);
+  return L(B1, B2, t1, t2);
 }
-
-// 斜めブロックの三角形頂点
-function triPts(t, x, y) {
-  const X = x + CELL, Y = y + CELL;
-  if (t === 'A') return [[x, y], [X, y], [x, Y]];
-  if (t === 'B') return [[x, y], [X, y], [X, Y]];
-  if (t === 'C') return [[x, y], [x, Y], [X, Y]];
-  return [[X, y], [X, Y], [x, Y]];
-}
-// 円(プレイヤー) vs 三角形 の押し出し
-function pushTri(p, pts) {
-  const gx = (pts[0][0] + pts[1][0] + pts[2][0]) / 3, gy = (pts[0][1] + pts[1][1] + pts[2][1]) / 3;
-  let bd = Infinity, bq = null, be = null, neg = 0, pos = 0;
-  for (let i = 0; i < 3; i++) {
-    const a = pts[i], b = pts[(i + 1) % 3];
-    const ex = b[0] - a[0], ey = b[1] - a[1];
-    const t = clamp(((p.x - a[0]) * ex + (p.y - a[1]) * ey) / (ex * ex + ey * ey), 0, 1);
-    const qx = a[0] + ex * t, qy = a[1] + ey * t;
-    const d = Math.hypot(p.x - qx, p.y - qy);
-    if (d < bd) { bd = d; bq = [qx, qy]; be = [ex, ey]; }
-    const cr = ex * (p.y - a[1]) - ey * (p.x - a[0]);
-    if (cr < 0) neg++; else pos++;
-  }
-  const inside = neg === 0 || pos === 0;
-  if (inside) { // 三角形の中にめり込んだ: 最寄りの辺から外へ押し出す
-    let nx = be[1], ny = -be[0];
-    const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l;
-    if (nx * (bq[0] - gx) + ny * (bq[1] - gy) < 0) { nx = -nx; ny = -ny; }
-    p.x = bq[0] + nx * PR; p.y = bq[1] + ny * PR;
-    return true;
-  }
-  if (bd >= PR) return false;
-  if (bd > 1e-6) { p.x = bq[0] + (p.x - bq[0]) / bd * PR; p.y = bq[1] + (p.y - bq[1]) / bd * PR; }
-  return true;
-}
-
-// 円(プレイヤー) vs 壁セル(矩形 / 斜めブロック) の押し出し (生存者のみ。幽霊は呼ばれない)
-function resolveWalls(room, p) {
-  for (let it = 0; it < 4; it++) {
-    let moved = false;
-    const c0 = Math.floor((p.x - PR) / CELL), c1 = Math.floor((p.x + PR) / CELL);
-    const r0 = Math.floor((p.y - PR) / CELL), r1 = Math.floor((p.y + PR) / CELL);
-    for (let r = r0; r <= r1; r++) {
-      for (let c = c0; c <= c1; c++) {
-        const v = cellAt(room, c, r);
-        if (v === false) continue;
-        const rx = c * CELL, ry = r * CELL;
-        if (v !== true) { if (pushTri(p, triPts(v, rx, ry))) moved = true; continue; }
-        const cx = Math.max(rx, Math.min(rx + CELL, p.x));
-        const cy = Math.max(ry, Math.min(ry + CELL, p.y));
-        const dx = p.x - cx, dy = p.y - cy;
-        const d2 = dx * dx + dy * dy;
-        if (d2 >= PR * PR) continue;
-        if (d2 > 1e-6) {
-          const d = Math.sqrt(d2);
-          p.x += dx / d * (PR - d);
-          p.y += dy / d * (PR - d);
-        } else {
-          const l = p.x - rx, rt = rx + CELL - p.x, t = p.y - ry, b = ry + CELL - p.y;
-          const m = Math.min(l, rt, t, b);
-          if (m === l) p.x = rx - PR;
-          else if (m === rt) p.x = rx + CELL + PR;
-          else if (m === t) p.y = ry - PR;
-          else p.y = ry + CELL + PR;
-        }
-        moved = true;
-      }
+function buildPts(ctrl) {
+  const n = ctrl.length, pts = [];
+  for (let i = 0; i < n; i++) {
+    const p0 = ctrl[(i - 1 + n) % n], p1 = ctrl[i], p2 = ctrl[(i + 1) % n], p3 = ctrl[(i + 2) % n];
+    const steps = Math.max(2, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / 3));
+    for (let s = 0; s < steps; s++) {
+      const p = crPoint(p0, p1, p2, p3, s / steps);
+      pts.push([Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100]);
     }
-    if (!moved) break;
   }
+  return pts;
+}
+function prepTrack(pts, half) {
+  const N = pts.length, tan = [], seg = [], cum = [];
+  let L = 0;
+  for (let i = 0; i < N; i++) {
+    const a = pts[i], b = pts[(i + 1) % N];
+    const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1e-3;
+    tan.push([dx / l, dz / l]); seg.push(l); cum.push(L); L += l;
+  }
+  return { pts, N, tan, seg, cum, L, half };
+}
+function nearest(T, x, z, hint, win) {
+  const N = T.N;
+  let best = Infinity, bi = 0, bt = 0;
+  const from = hint == null ? 0 : hint - win, to = hint == null ? N - 1 : hint + win;
+  for (let k = from; k <= to; k++) {
+    const i = ((k % N) + N) % N, a = T.pts[i], b = T.pts[(i + 1) % N];
+    const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1e-6;
+    let t = ((x - a[0]) * dx + (z - a[1]) * dz) / l2;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const px = a[0] + dx * t, pz = a[1] + dz * t, d = (x - px) * (x - px) + (z - pz) * (z - pz);
+    if (d < best) { best = d; bi = i; bt = t; }
+  }
+  const a = T.pts[bi], tn = T.tan[bi];
+  const px = a[0] + tn[0] * T.seg[bi] * bt, pz = a[1] + tn[1] * T.seg[bi] * bt;
+  const lat = (x - px) * (-tn[1]) + (z - pz) * tn[0];
+  return { i: bi, s: T.cum[bi] + T.seg[bi] * bt, lat, tx: tn[0], tz: tn[1] };
+}
+function pointAtS(T, s) {
+  s = ((s % T.L) + T.L) % T.L;
+  let i = 0;
+  while (i < T.N - 1 && T.cum[i + 1] <= s) i++;
+  const t = (s - T.cum[i]) / T.seg[i], a = T.pts[i], tn = T.tan[i];
+  return { x: a[0] + tn[0] * T.seg[i] * t, z: a[1] + tn[1] * T.seg[i] * t, i, tx: tn[0], tz: tn[1] };
+}
+function angDiff(a, b) {
+  let d = a - b;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+function stepKart(k, inp, dt, now) {
+  const st = k.st;
+  let maxV = 40 * (k.skill || 1), accel = 24, grip = 1;
+  let thr = inp.throttle, steer = inp.steer;
+  if (now < st.boost) { maxV *= 1.5; thr = 1; accel = 70; }
+  if (now < st.giant) maxV *= 1.15;
+  if (now < st.dark) maxV *= 0.7;
+  const stun = now < st.spin || now < st.stop;
+  if (stun) { thr = 0; steer = 0; k.v *= Math.pow(0.12, dt); }
+  if (now < st.crash) { thr = 0; k.v *= Math.pow(0.02, dt); }
+  if (now < st.wax) { steer = Math.sin(now / 170) * 0.7; grip = 0.12; }
+  if (thr > 0) k.v += accel * thr * dt * (k.v < 0 ? 2 : 1);
+  else if (thr < 0) { if (k.v > 0) k.v -= 50 * dt * -thr; else k.v -= 16 * dt * -thr; }
+  else k.v -= Math.sign(k.v) * Math.min(Math.abs(k.v), 9 * dt);
+  if (k.v > maxV) k.v = Math.max(maxV, k.v - 35 * dt);
+  if (k.v < -14) k.v = -14;
+  const sf = Math.min(1, Math.abs(k.v) / 10);
+  const tr = 2.4 * (1 - 0.3 * Math.min(1, Math.abs(k.v) / 45));
+  k.h -= steer * tr * sf * dt * (k.v < 0 ? -1 : 1);
+  if (k.mh == null) k.mh = k.h;
+  k.mh += angDiff(k.h, k.mh) * Math.min(1, dt * grip * 10);
+  k.x += Math.sin(k.mh) * k.v * dt;
+  k.z += Math.cos(k.mh) * k.v * dt;
+}
+function clampWall(k, T, dt) {
+  const nr = nearest(T, k.x, k.z, k.seg, 20);
+  k.seg = nr.i;
+  const lim = T.half - 1.6 * (k.scale || 1);
+  if (Math.abs(nr.lat) > lim) {
+    const sg = Math.sign(nr.lat), nx = -nr.tz, nz = nr.tx, over = nr.lat - sg * lim;
+    k.x -= nx * over; k.z -= nz * over;
+    const into = (Math.sin(k.mh) * nx + Math.cos(k.mh) * nz) * sg * (k.v < 0 ? -1 : 1);
+    if (into > 0) k.v *= Math.max(0, 1 - into * 2.5 * dt);
+  }
+  return nr;
+}
+function updateProgress(r, T, nr) {
+  let d = nr.s - r.lastS;
+  if (d < -T.L / 2) d += T.L; else if (d > T.L / 2) d -= T.L;
+  r.total += d; r.lastS = nr.s;
 }
 
-// ---------- ルーム管理 ----------
+// =====================================================
+//  ルーム
+// =====================================================
 const rooms = new Map();
-
-function newCode() {
-  for (;;) {
-    const c = String(10000 + rand(90000));
-    if (!rooms.has(c)) return c;
-  }
+function genCode() {
+  let c;
+  do { c = String(Math.floor(10000 + Math.random() * 90000)); } while (rooms.has(c));
+  return c;
 }
-
-function createRoom() {
-  const room = {
-    code: newCode(),
-    players: new Map(),
-    joinCounter: 0,
-    impCount: 1,
-    game: {
-      phase: 'lobby', // lobby | playing | meeting | end
-      endsAt: 0, remainAtEnd: GAME_MS, endedAt: 0,
-      progress: 0, result: null,
-      bodies: [], nextBody: 1, meeting: null, noMeetingUntil: 0,
-    },
+const cleanName = n => String(n || '').trim().slice(0, 10) || 'おきゃくさま';
+const clampMap = i => Math.max(0, Math.min(MAPS.length - 1, parseInt(i) || 0));
+function roomInfo(room) {
+  return {
+    code: room.solo ? null : room.code, solo: room.solo, host: room.host, map: room.map,
+    maps: MAPS.map(m => ({ name: m.name, desc: m.desc, theme: m.theme })),
+    players: [...room.humans.entries()].map(([id, h]) => ({ id, name: h.name })),
+    racing: !!room.race
   };
-  applyLayout(room);
-  rooms.set(room.code, room);
-  return room;
+}
+const emitRoom = room => io.to(room.code).emit('room', roomInfo(room));
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+function newAI() {
+  return { lane: (Math.random() * 2 - 1) * 0.5, laneT: 0, itemT: 0, baseSkill: 0.86 + Math.random() * 0.11, seed: Math.random() * 10, stuck: 0 };
 }
 
-const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-const near = (p, pos, r) => dist(p, pos) <= r;
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const toast = (p, text, kind) => io.to(p.id).emit('toast', { text, kind: kind || 'info' });
-const emitRoom = (room, ev, data) => io.to(room.code).emit(ev, data);
-const participants = (room) => [...room.players.values()].filter(p => !p.late);
-const hostId = (room) => { let h = null; for (const p of room.players.values()) if (!h || p.joinOrder < h.joinOrder) h = p; return h ? h.id : null; };
-const impMax = (n) => Math.max(1, Math.min(MAX_IMPOSTERS, Math.floor((n - 1) / 2)));
-const brief = (p) => ({ id: p.id, name: p.name, c: p.color, ac: p.acc });
-const frozen = (p, now) => now < (p.frozenUntil || 0);
-
-const hasItem = (p, t) => p.slots.some(s => s.t === t);
-const removeItem = (p, t) => { if (!hasItem(p, t)) return false; p.slots = p.slots.filter(s => s.t !== t); return true; };
-function cancelMini(p) { if (p.mini) { p.mini = null; io.to(p.id).emit('miniCancel'); } }
-
-function ringPos(room, i, n, rad) {
-  const a = (i / Math.max(1, n)) * Math.PI * 2;
-  return { x: room.button.x + Math.cos(a) * rad, y: room.button.y + Math.sin(a) * rad };
-}
-const RING = 90; // 広場(7x5)の内側に収まる半径
-
-// ---------- タスク割り当て ----------
-function newTask(room, p) {
-  let pool = room.taskDefs.filter(t => !p.tasks.includes(t.id) && !p.doneTasks.has(t.id));
-  if (!pool.length) { p.doneTasks.clear(); pool = room.taskDefs.filter(t => !p.tasks.includes(t.id)); }
-  return pool[rand(pool.length)].id;
-}
-function fillTasks(room, p) { while (p.tasks.length < ACTIVE_TASKS) p.tasks.push(newTask(room, p)); }
-
-function completeTask(room, p, id) {
-  const g = room.game;
-  const d = defOf(room, id);
-  const idx = p.tasks.indexOf(id);
-  if (!d || idx < 0) return;
-  p.tasks.splice(idx, 1);
-  p.doneTasks.add(id);
-  fillTasks(room, p);
-  io.to(p.id).emit('sfx', 'done');
-  // クルーもインポスターも同じように全体進捗を進める
-  const k = clamp(4 / Math.max(1, participants(room).length), 0.5, 1.5);
-  const add = d.pct * k;
-  g.progress = Math.min(100, g.progress + add);
-  toast(p, `${d.name} 完了! 進捗 +${add.toFixed(1)}%`, 'good');
-  checkWin(room, false);
-}
-
-// ---------- 開始・終了 ----------
-function resetPlayer(room, p, i, n) {
-  const pos = ringPos(room, i, n, RING);
-  p.x = pos.x; p.y = pos.y;
-  p.alive = true; p.slots = []; p.mini = null; p.input = { x: 0, y: 0 };
-  p.tasks = []; p.doneTasks = new Set(); p.moving = false;
-  p.emUsed = false; p.frozenUntil = 0;
-}
-
-function startGame(room) {
-  const g = room.game;
-  const part = participants(room);
-  if (part.length < MIN_PLAYERS) return;
-  const now = Date.now();
-  const start = now + REVEAL_MS;           // ロール発表アニメが終わるまで全員停止・タイマー停止
-  applyLayout(room);                       // 固定の宇宙船マップを適用 (クライアントへ再送)
-  emitRoom(room, 'map', mapPayload(room));
-  g.phase = 'playing';
-  g.progress = 0; g.result = null; g.bodies = []; g.meeting = null;
-  g.endsAt = start + GAME_MS;
-  g.noMeetingUntil = start + BTN_LOCK;
-  const nImp = Math.min(room.impCount, impMax(part.length));
-  const imps = new Set(shuffle([...part]).slice(0, nImp));
-  part.forEach((p, i) => {
-    resetPlayer(room, p, i, part.length);
-    p.role = imps.has(p) ? 'imposter' : 'crew';
-    p.killReady = start + FIRST_KILL_CD;
-    p.sabReady = start + 30000;
-    p.frozenUntil = start;
-    fillTasks(room, p);
-  });
-  const impList = part.filter(p => p.role === 'imposter');
-  for (const p of part) {
-    io.to(p.id).emit('roleReveal', {
-      role: p.role, me: brief(p), nImp: impList.length, nPlayers: part.length, ms: REVEAL_MS,
-      team: p.role === 'imposter' ? impList.filter(x => x !== p).map(brief) : [],
+function startRace(room) {
+  const def = MAPS[room.map];
+  const T = prepTrack(buildPts(def.ctrl), HALF_W);
+  const R = {
+    code: room.code, T, racers: [], objs: [], boxes: [], events: [], oid: 0,
+    startAt: Date.now() + 4000, finishCount: 0, firstHumanAt: 0, endAt: 0, saleUntil: 0
+  };
+  const humans = [...room.humans.entries()];
+  const names = shuffle(CPU_NAMES.slice());
+  const list = [];
+  for (let i = 0; i < TOTAL_RACERS - humans.length; i++) list.push({ cpu: true, id: 'c' + i, sid: null, name: names[i % names.length] });
+  humans.forEach(([sid, h]) => list.push({ cpu: false, id: sid, sid, name: h.name })); // プレイヤーは後ろからスタート
+  list.forEach((d, gi) => {
+    const row = Math.floor(gi / 2), col = gi % 2;
+    const back = 6 + row * 6.5 + (col ? 3 : 0);
+    const p = pointAtS(T, T.L - back);
+    const lat = (col ? 0.35 : -0.35) * T.half;
+    const h = Math.atan2(p.tx, p.tz);
+    R.racers.push({
+      ...d, color: COLORS[gi % COLORS.length],
+      x: p.x - p.tz * lat, z: p.z + p.tx * lat, h, mh: h, v: 0, seg: p.i,
+      total: -back, lastS: T.L - back, st: {}, items: [], pending: [], att: null,
+      invUntil: 0, immuneUntil: 0, scale: 1, rad: 1.8, skill: 1,
+      finished: false, finishOrder: 0, finishTime: 0, rankPos: gi + 1,
+      ai: d.cpu ? newAI() : null
     });
-  }
-  emitRoom(room, 'sfx', 'start');
+  });
+  // アイテムボックス（3か所×5個）
+  [0.12, 0.45, 0.76].forEach(f => {
+    const p = pointAtS(T, T.L * f);
+    [-0.6, -0.3, 0, 0.3, 0.6].forEach(l => R.boxes.push({ x: p.x - p.tz * l * T.half, z: p.z + p.tx * l * T.half, active: true, respawn: 0 }));
+  });
+  room.race = R;
+  io.to(room.code).emit('race', {
+    pts: T.pts, half: T.half, theme: def.theme, mapName: def.name, laps: LAPS, countdown: R.startAt - Date.now(),
+    boxes: R.boxes.map(b => [b.x, b.z]),
+    racers: R.racers.map(r => ({ id: r.id, name: r.name, color: r.color, cpu: r.cpu, x: r.x, z: r.z, h: r.h, seg: r.seg }))
+  });
+  emitRoom(room);
 }
 
-function endGame(room, winner, reason) {
-  const g = room.game;
-  if (g.phase === 'end' || g.phase === 'lobby') return true;
+function ranking(R) {
+  return R.racers.slice().sort((a, b) => {
+    if (a.finished && b.finished) return a.finishOrder - b.finishOrder;
+    if (a.finished) return -1;
+    if (b.finished) return 1;
+    return b.total - a.total;
+  });
+}
+
+function endRace(room) {
+  const R = room.race;
+  if (!R) return;
+  const list = ranking(R).map((r, i) => ({ rank: i + 1, id: r.id, name: r.name, cpu: r.cpu, color: r.color, time: r.finished ? r.finishTime : null }));
+  io.to(room.code).emit('results', { list, solo: room.solo });
+  room.race = null;
+  if (room.humans.size === 0) rooms.delete(room.code);
+  else emitRoom(room);
+}
+
+// =====================================================
+//  アイテム
+// =====================================================
+const cap = r => r.items.length + r.pending.length + (r.att ? 1 : 0);
+const msgTo = (r, t) => { if (!r.cpu && r.sid) io.to(r.sid).emit('msg', { t, s: 1 }); };
+const announce = (R, t) => io.to(R.code).emit('msg', { t });
+
+function rollItem(R, r) {
+  const n = R.racers.length, f = n > 1 ? (r.rankPos - 1) / (n - 1) : 0.5; // 0=先頭 1=最下位
   const now = Date.now();
-  g.remainAtEnd = Math.max(0, Math.min(GAME_MS, g.endsAt - (g.meeting ? g.meeting.startAt : now)));
-  g.phase = 'end';
-  g.meeting = null;
-  g.endedAt = now;
-  g.result = { winner, reason };
-  for (const p of room.players.values()) { cancelMini(p); p.input = { x: 0, y: 0 }; p.moving = false; p.frozenUntil = 0; }
-  emitRoom(room, 'sfx', winner === 'crew' ? 'win' : 'lose');
+  const w = {
+    banana: 30 * (1 - f) + 4, egg: 18 * (1 - f) + 8, tuna: 16 * (1 - f * 0.6) + 5, wax: 10,
+    danball: 10 * (1 - f) + 3, komugi: 3 + 8 * f, cola: 4 + 22 * f, bousou: 1 + 14 * f,
+    gyomu: f > 0.35 ? 16 * f : 0, teiden: f > 0.6 ? 9 * f : 0,
+    timesale: (f > 0.3 && now > R.saleUntil) ? 6 * f : 0
+  };
+  let sum = 0;
+  for (const k in w) sum += w[k];
+  let x = Math.random() * sum;
+  for (const k in w) { x -= w[k]; if (x <= 0) { if (k === 'timesale') R.saleUntil = now + 12000; return k; } }
+  return 'banana';
+}
+
+function giveEffect(R, r, kind, dur) {
+  const now = Date.now();
+  dur = dur || EFF[kind];
+  if (kind === 'egg') r.st.spin = now + dur; else r.st[kind] = now + dur;
+  if (kind === 'giant') r.invUntil = now + dur;
+  if (!r.cpu && r.sid) io.to(r.sid).emit('effect', { k: kind, d: dur });
+}
+
+function hitRacer(R, v, kind, src) {
+  const now = Date.now();
+  if (now < v.invUntil || now < v.immuneUntil) return false;
+  // 後ろにつけたアイテムでガード
+  if (src && (src.kind === 'proj' || src.type === 'banana') && v.att) {
+    let ok = v.att.type === 'egg'; // 卵はまわりを回っているので全方向OK
+    if (!ok) {
+      const dx = src.x - v.x, dz = src.z - v.z, d = Math.hypot(dx, dz) || 1;
+      ok = (dx * Math.sin(v.h) + dz * Math.cos(v.h)) / d < 0.25; // バナナ・マグロは後ろから来たものだけ
+    }
+    if (ok) {
+      if (!(v.att.type === 'egg' && --v.att.count > 0)) v.att = null;
+      v.immuneUntil = now + 400;
+      msgTo(v, '🛡️ ガード！');
+      return false;
+    }
+  }
+  if (kind !== 'crash') v.att = null;
+  giveEffect(R, v, kind);
+  v.immuneUntil = now + (EFF[kind] || 800) + 500;
+  if (src && src.owner && src.owner !== v.id) {
+    const o = R.racers.find(r => r.id === src.owner);
+    if (o) msgTo(o, `💥 ${v.name} にヒット！`);
+  }
   return true;
 }
 
-function toLobby(room) {
-  const g = room.game;
-  g.phase = 'lobby'; g.meeting = null; g.bodies = []; g.result = null;
-  g.remainAtEnd = GAME_MS; g.progress = 0;
-  for (const p of room.players.values()) {
-    p.late = false; p.ready = false; p.role = null; p.alive = true; p.frozenUntil = 0;
-    p.slots = []; p.tasks = []; p.mini = null; p.input = { x: 0, y: 0 }; p.moving = false;
-  }
-}
-
-// full=false のときは進捗100%のみ判定 (タスク完了時に人数勝敗を誤判定しないため)
-function checkWin(room, full = true) {
-  const g = room.game;
-  if (g.phase !== 'playing') return false;
-  const part = participants(room);
-  const imps = part.filter(p => p.role === 'imposter' && p.alive).length;
-  const crews = part.filter(p => p.role === 'crew' && p.alive).length;
-  if (g.progress >= 100) return endGame(room, 'crew', '全タスクが完了した! 進捗100%');
-  if (!full) return false;
-  if (imps === 0) return endGame(room, 'crew', 'インポスターを全員排除した!');
-  if (crews <= imps) return endGame(room, 'imposter', 'クルーが全滅した…');
-  return false;
-}
-
-// ---------- 会議 ----------
-function startMeeting(room, caller, reason) {
-  const g = room.game;
-  const now = Date.now();
-  g.phase = 'meeting';
-  g.meeting = { mode: 'discuss', startAt: now, modeEnds: now + DISCUSS_MS, votes: new Map(), reason, callerName: caller.name, result: null, dur: 0 };
-  if (reason === 'button') caller.emUsed = true;
-  const part = participants(room);
-  part.forEach((p, i) => {
-    cancelMini(p); p.input = { x: 0, y: 0 }; p.moving = false; p.frozenUntil = 0;
-    const pos = ringPos(room, i, part.length, RING);
-    p.x = pos.x; p.y = pos.y;
+function spawnProj(R, r, type, back) {
+  const dir = back ? r.h + Math.PI : r.h, sp = type === 'tuna' ? 72 : 66, off = 3.6 * r.scale;
+  R.objs.push({
+    id: ++R.oid, kind: 'proj', type, x: r.x + Math.sin(dir) * off, z: r.z + Math.cos(dir) * off, h: dir,
+    vx: Math.sin(dir) * sp, vz: Math.cos(dir) * sp, owner: r.id, born: Date.now(),
+    life: type === 'tuna' ? 5000 : 2500, seg: r.seg, rad: 1.5
   });
-  emitRoom(room, 'sfx', 'meeting');
+}
+function spawnHoming(R, r) {
+  const target = R.racers.find(o => o.rankPos === r.rankPos - 1);
+  const off = 3.6 * r.scale;
+  R.objs.push({
+    id: ++R.oid, kind: 'proj', type: 'bousou', x: r.x + Math.sin(r.h) * off, z: r.z + Math.cos(r.h) * off, h: r.h,
+    sp: 62, vx: 0, vz: 0, owner: r.id, target: target ? target.id : null, born: Date.now(), life: 12000, seg: r.seg, rad: 1.7
+  });
+  if (target) msgTo(target, '⚠️ 暴走カートが追いかけてくる！');
+}
+function dropHazard(R, r, type) {
+  const off = (type === 'wax' ? 6.5 : 3.6) * r.scale;
+  const o = {
+    id: ++R.oid, kind: 'hz', type, x: r.x - Math.sin(r.h) * off, z: r.z - Math.cos(r.h) * off, h: r.h,
+    owner: r.id, born: Date.now(), life: type === 'wax' ? 12000 : 60000,
+    rad: type === 'banana' ? 1.4 : type === 'wax' ? 4.5 : 2.6, cd: {}
+  };
+  if (type === 'wax') o.cd[r.id] = Date.now() + 1500;
+  R.objs.push(o);
 }
 
-function resolveVotes(room, now) {
-  const m = room.game.meeting;
-  const counts = {};
-  let skip = 0;
-  for (const [vid, t] of m.votes) {
-    if (!room.players.has(vid)) continue;
-    if (t === 'skip') skip++; else counts[t] = (counts[t] || 0) + 1;
-  }
-  let max = 0, top = [];
-  for (const id in counts) {
-    if (counts[id] > max) { max = counts[id]; top = [id]; }
-    else if (counts[id] === max) top.push(id);
-  }
-  let ej = null;
-  if (top.length === 1 && max > skip) {
-    const t = room.players.get(top[0]);
-    if (t) {
-      t.alive = false; cancelMini(t);
-      const left = participants(room).filter(x => x.alive && x.role === 'imposter').length;
-      ej = { id: t.id, name: t.name, c: t.color, ac: t.acc, imp: t.role === 'imposter', left };
-    }
-  }
-  m.result = { ej, tally: Object.entries(counts), skip };
-  m.mode = 'result';
-  m.dur = ej ? RESULT_EJ_MS : RESULT_NO_MS;
-  m.modeEnds = now + m.dur;
-}
-
-function endMeeting(room, now) {
-  const g = room.game, m = g.meeting;
-  g.endsAt += now - m.startAt; // 会議中は制限時間を止める
-  g.phase = 'playing';
-  g.meeting = null;
-  g.bodies = [];
-  g.noMeetingUntil = now + BTN_LOCK;
-  for (const p of participants(room)) if (p.role === 'imposter') p.killReady = Math.max(p.killReady, now + 10000);
-  checkWin(room, true);
-}
-
-function tickMeeting(room, now) {
-  const g = room.game, m = g.meeting;
-  if (!m) { g.phase = 'playing'; return; }
-  if (m.mode === 'discuss') {
-    if (now >= m.modeEnds) { m.mode = 'vote'; m.modeEnds = now + VOTE_MS; }
-  } else if (m.mode === 'vote') {
-    const voters = participants(room).filter(p => p.alive);
-    if (now >= m.modeEnds || voters.every(p => m.votes.has(p.id))) resolveVotes(room, now);
-  } else if (m.mode === 'result') {
-    if (now >= m.modeEnds) endMeeting(room, now);
-  }
-}
-
-// ---------- アクション ----------
-// 注: 幽霊(alive=false)でも供給所での取得・スロット保持・運搬設置・ミニゲーム完了が可能 (緊急会議ボタンのみ生存者限定)
-function doAction(room, p) {
-  const g = room.game;
-  if (g.phase !== 'playing' || p.late || p.mini) return;
+function useItem(R, r, back) {
   const now = Date.now();
-  if (frozen(p, now)) return;
-  if (now - p.lastAct < ACTION_MIN) return;
-  p.lastAct = now;
-
-  // 1) 自分のタスク拠点
-  for (const id of p.tasks) {
-    const d = defOf(room, id);
-    if (!near(p, d, REACH)) continue;
-    if (d.kind === 'carry') {
-      if (!hasItem(p, d.item)) { toast(p, `${ITEM_NAME[d.item]}が必要! (運搬してこよう)`, 'error'); return; }
-      removeItem(p, d.item);
-      completeTask(room, p, id);
-      return;
-    }
-    p.mini = { taskId: id, kind: d.kind, start: now };
-    p.input = { x: 0, y: 0 }; p.moving = false;
-    const payload = { taskId: id };
-    if (d.kind === 'seq') {
-      // 毎回ランダムな5〜6個の数字列 (サーバーが生成)
-      const len = 5 + rand(2);
-      payload.seq = Array.from({ length: len }, () => rand(10));
-      p.mini.seq = payload.seq;
-    }
-    io.to(p.id).emit('miniStart', payload);
+  if (now < R.startAt) return;
+  if (r.att) { // 後ろにつけているアイテムを使う
+    const a = r.att;
+    if (a.type === 'banana') { dropHazard(R, r, 'banana'); r.att = null; }
+    else if (a.type === 'tuna') { spawnProj(R, r, 'tuna', back); r.att = null; }
+    else if (a.type === 'egg') { spawnProj(R, r, 'egg', back); if (--a.count <= 0) r.att = null; }
     return;
   }
+  if (!r.items.length) return;
+  const ty = r.items.shift();
+  switch (ty) {
+    case 'tuna': spawnProj(R, r, 'tuna', back); break;
+    case 'egg': spawnProj(R, r, 'egg', back); r.att = { type: 'egg', count: 2 }; break;
+    case 'banana': case 'wax': case 'danball': dropHazard(R, r, ty); break;
+    case 'bousou': spawnHoming(R, r); break;
+    case 'cola': giveEffect(R, r, 'boost'); break;
+    case 'gyomu': giveEffect(R, r, 'giant'); announce(R, `⭐ ${r.name} が業務用カートに乗りかえた！`); break;
+    case 'teiden': {
+      announce(R, `🔌 停電！ ${r.name} 以外が真っ暗に！`);
+      for (const o of R.racers) if (o !== r && now >= o.invUntil) giveEffect(R, o, 'dark');
+      break;
+    }
+    case 'komugi': {
+      announce(R, `🌾 ${r.name} が小麦粉をばらまいた！`);
+      for (const o of R.racers) if (o.rankPos < r.rankPos && now >= o.invUntil) giveEffect(R, o, 'flour');
+      break;
+    }
+    case 'timesale': {
+      const ord = ranking(R);
+      const tgt = ord[0] === r ? ord[1] : ord[0];
+      if (!tgt) break;
+      R.saleUntil = now + 8000;
+      announce(R, `📢 タイムセール！ ${tgt.name} の所にお客さんが殺到！`);
+      R.events.push({
+        at: now + 1500, fn: () => {
+          if (Date.now() < tgt.invUntil) { announce(R, `${tgt.name} は業務用カートで押しのけた！`); return; }
+          tgt.att = null;
+          giveEffect(R, tgt, 'stop');
+          tgt.immuneUntil = Date.now() + EFF.stop + 500;
+        }
+      });
+      break;
+    }
+  }
+}
+function attachItem(R, r) {
+  if (Date.now() < R.startAt || r.att || !r.items.length) return;
+  const ty = r.items[0];
+  if (!GUARD.has(ty)) { useItem(R, r, false); return; } // ガードできないアイテムは長押しでもそのまま使う
+  r.items.shift();
+  r.att = { type: ty, count: ty === 'egg' ? 3 : 1 };
+}
 
-  // 2) 運搬アイテムの供給所
-  for (const id of p.tasks) {
-    const d = defOf(room, id);
-    if (d.kind !== 'carry' || !near(p, room.stations[d.item], REACH)) continue;
-    if (hasItem(p, d.item)) { toast(p, 'すでに持っている', 'error'); return; }
-    const need = d.item === 'core' ? 2 : 1;
-    if (p.slots.length + need > SLOT_MAX) { toast(p, 'スロットがいっぱい!', 'error'); return; }
-    for (let i = 0; i < need; i++) p.slots.push({ t: d.item });
-    toast(p, `${ITEM_NAME[d.item]}を取得`, 'info');
-    io.to(p.id).emit('sfx', 'click');
+// =====================================================
+//  CPU
+// =====================================================
+function aiStep(r, R, now, dt) {
+  const T = R.T, ai = r.ai;
+  if (now > ai.laneT) { ai.lane = (Math.random() * 2 - 1) * 0.5; ai.laneT = now + 1500 + Math.random() * 3000; }
+  const look = 6 + Math.floor(Math.abs(r.v) / 7);
+  const j = (r.seg + look) % T.N, p = T.pts[j], tn = T.tan[j];
+  const tx = p[0] - tn[1] * ai.lane * T.half, tz = p[1] + tn[0] * ai.lane * T.half;
+  const want = Math.atan2(tx - r.x, tz - r.z);
+  let steer = Math.max(-1, Math.min(1, -angDiff(want, r.h) * 2.5));
+  if (now < r.st.flour) steer += Math.sin(now / 140 + ai.seed) * 0.7;
+  const tA = T.tan[r.seg], tB = T.tan[(r.seg + 14) % T.N];
+  const curv = Math.acos(Math.max(-1, Math.min(1, tA[0] * tB[0] + tA[1] * tB[1])));
+  let thr = 1;
+  if (curv > 1.0 && r.v > 26) thr = -0.6; else if (curv > 0.7 && r.v > 31) thr = 0;
+  // ゴムひも補正（人間と離れすぎないように）
+  let rb = 1;
+  if (R.humBest != null) {
+    if (r.total > R.humBest + 120) rb = 0.9;
+    else if (r.total < R.humWorst - 200) rb = 1.08;
+    else if (r.total < R.humBest - 60) rb = 1.02;
+  }
+  r.skill = ai.baseSkill * rb;
+  stepKart(r, { throttle: thr, steer }, dt, now);
+  const nr = clampWall(r, T, dt);
+  updateProgress(r, T, nr);
+  // 引っかかり対策
+  const stunned = now < (r.st.spin || 0) || now < (r.st.stop || 0) || now < (r.st.crash || 0);
+  if (!stunned && Math.abs(r.v) < 4) {
+    ai.stuck += dt;
+    if (ai.stuck > 2) {
+      const t = T.tan[r.seg], c = T.pts[r.seg];
+      r.h = r.mh = Math.atan2(t[0], t[1]);
+      r.x += (c[0] - r.x) * 0.5; r.z += (c[1] - r.z) * 0.5;
+      ai.stuck = 0;
+    }
+  } else ai.stuck = 0;
+  aiItems(r, R, now);
+}
+function aiItems(r, R, now) {
+  const ai = r.ai;
+  if (now < ai.itemT || now < R.startAt) return;
+  ai.itemT = now + 300 + Math.random() * 500;
+  const fx = Math.sin(r.h), fz = Math.cos(r.h);
+  const cone = (backward, maxD) => R.racers.find(o => {
+    if (o === r) return false;
+    const dx = o.x - r.x, dz = o.z - r.z, d = Math.hypot(dx, dz);
+    if (d > maxD || d < 0.1) return false;
+    const dot = (dx * fx + dz * fz) / d;
+    return backward ? dot < -0.8 : dot > 0.93;
+  });
+  if (r.att) {
+    if (r.att.type === 'banana') { if (cone(true, 15) || Math.random() < 0.03) useItem(R, r, false); }
+    else if (cone(false, 55)) useItem(R, r, false);
+    else if (cone(true, 30) && Math.random() < 0.3) useItem(R, r, true);
     return;
   }
-
-  // 3) 緊急会議ボタン
-  if (near(p, room.button, BTN_RANGE)) {
-    if (!p.alive) return;
-    if (p.emUsed) { toast(p, '緊急会議は1人1回まで', 'error'); return; }
-    if (now < g.noMeetingUntil) { toast(p, `まだ使えない (あと${Math.ceil((g.noMeetingUntil - now) / 1000)}秒)`, 'error'); return; }
-    startMeeting(room, p, 'button');
+  if (r.items.length) {
+    const ty = r.items[0];
+    if (GUARD.has(ty)) { if (Math.random() < 0.6) attachItem(R, r); else if (Math.random() < 0.3) useItem(R, r, false); }
+    else if (Math.random() < 0.25) useItem(R, r, false);
   }
 }
 
-function doReport(room, p) {
-  const g = room.game;
-  if (g.phase !== 'playing' || p.late || !p.alive || frozen(p, Date.now())) return;
-  const b = g.bodies.find(b => dist(p, b) <= REPORT_RANGE);
-  if (!b) { toast(p, '近くに死体がない', 'error'); return; }
-  startMeeting(room, p, 'body');
-}
-
-function doKill(room, p) {
-  const g = room.game;
-  if (g.phase !== 'playing' || p.late || !p.alive || p.role !== 'imposter') return;
-  const now = Date.now();
-  if (frozen(p, now) || now < p.killReady) return;
-  let best = null, bd = KILL_RANGE;
-  for (const v of participants(room)) {
-    if (v === p || !v.alive || v.role === 'imposter') continue;
-    const d = dist(p, v);
-    if (d <= bd) { bd = d; best = v; }
-  }
-  if (!best) { toast(p, '範囲内にターゲットがいない', 'error'); return; }
-  best.alive = false;
-  cancelMini(best);
-  best.input = { x: 0, y: 0 }; best.moving = false;
-  g.bodies.push({ id: g.nextBody++, x: Math.round(best.x), y: Math.round(best.y), c: best.color, ac: best.acc });
-  p.x = best.x; p.y = best.y;
-  p.input = { x: 0, y: 0 }; p.moving = false;
-  p.killReady = now + KILL_CD;
-  // キル演出: 加害者と被害者だけに赤いカットインを再生 (その間は2人とも停止)
-  p.frozenUntil = now + KILL_FX_MS;
-  best.frozenUntil = now + KILL_FX_MS;
-  const base = { killer: brief(p), victim: brief(best), ms: KILL_FX_MS };
-  io.to(p.id).emit('killCut', { ...base, you: 'killer' });
-  io.to(best.id).emit('killCut', { ...base, you: 'victim' });
-  io.to(best.id).emit('toast', { text: 'あなたはキルされた… (霊としてタスクは続けられる)', kind: 'error' });
-  checkWin(room, true);
-}
-
-function doSabotage(room, p) {
-  const g = room.game;
-  if (g.phase !== 'playing' || p.late || !p.alive || p.role !== 'imposter') return;
-  const now = Date.now();
-  if (frozen(p, now) || now < p.sabReady) return;
-  p.sabReady = now + SAB_CD;
-  g.progress = Math.max(0, g.progress - SAB_PCT);
-  emitRoom(room, 'sfx', 'alarm');
-  emitRoom(room, 'toast', { text: `⚠ 妨害工作! 進捗が${SAB_PCT}%低下`, kind: 'error' });
-}
-
-function doDiscard(room, p, idx) {
-  if (room.game.phase !== 'playing' || p.mini) return;
-  const now = Date.now();
-  if (now - p.lastDisc < 150) return;
-  p.lastDisc = now;
-  const s = p.slots[idx | 0];
-  if (!s) return;
-  p.slots = p.slots.filter(x => x.t !== s.t);
-  toast(p, `${ITEM_NAME[s.t]}を捨てた`, 'info');
-}
-
-// ---------- ゲームループ ----------
-let lastTick = Date.now();
-function tick() {
-  const now = Date.now();
-  const dt = Math.min(0.1, (now - lastTick) / 1000);
-  lastTick = now;
-  for (const room of rooms.values()) tickRoom(room, now, dt);
-}
-
-function tickRoom(room, now, dt) {
-  const g = room.game;
-  if (g.phase === 'playing') {
-    for (const p of room.players.values()) {
-      if (p.late) continue;
-      if (p.mini && now - p.mini.start > MINI_TIMEOUT) cancelMini(p);
-      if (frozen(p, now)) { p.moving = false; continue; } // 演出中は動けない
-      if (p.mini) { p.moving = false; continue; }
-      const len = Math.hypot(p.input.x, p.input.y);
-      p.moving = len > 0;
-      if (len > 0) {
-        const dx = p.input.x / len, dy = p.input.y / len;
-        const ghost = !p.alive;                       // 霊: 壁を通り抜け、移動速度1.5倍 (アイテム所持・運搬もOK)
-        const sp = (hasItem(p, 'core') ? SPEED_CORE : SPEED) * (ghost ? GHOST_MULT : 1);
-        p.x += dx * sp * dt;
-        p.y += dy * sp * dt;
-        if (!ghost) resolveWalls(room, p);
-        p.x = clamp(p.x, PR, W - PR);
-        p.y = clamp(p.y, PR, H - PR);
-        if (dx !== 0) p.face = dx > 0 ? 1 : -1;
+// =====================================================
+//  毎フレームの処理
+// =====================================================
+function updateObjs(R, now, dt) {
+  const T = R.T;
+  for (const o of R.objs) {
+    if (o.dead) continue;
+    if (now - o.born > o.life) { o.dead = true; continue; }
+    if (o.kind === 'proj') {
+      if (o.type === 'bousou') {
+        const tg = o.target && R.racers.find(r => r.id === o.target);
+        let want;
+        if (tg && Math.hypot(tg.x - o.x, tg.z - o.z) < 35) want = Math.atan2(tg.x - o.x, tg.z - o.z);
+        else { const p = T.pts[(o.seg + 8) % T.N]; want = Math.atan2(p[0] - o.x, p[1] - o.z); }
+        o.h += Math.max(-4.5 * dt, Math.min(4.5 * dt, angDiff(want, o.h)));
+        o.vx = Math.sin(o.h) * o.sp; o.vz = Math.cos(o.h) * o.sp;
+      }
+      o.x += o.vx * dt; o.z += o.vz * dt;
+      const nr = nearest(T, o.x, o.z, o.seg, 20);
+      o.seg = nr.i;
+      const lim = T.half - 1;
+      if (Math.abs(nr.lat) > lim) {
+        const nx = -nr.tz, nz = nr.tx, sg = Math.sign(nr.lat), over = nr.lat - sg * lim;
+        o.x -= nx * over; o.z -= nz * over;
+        if (o.type === 'egg') { o.dead = true; continue; }
+        if (o.type === 'tuna') { // 壁で跳ね返る
+          const vn = o.vx * nx + o.vz * nz;
+          if (vn * sg > 0) { o.vx -= 2 * vn * nx; o.vz -= 2 * vn * nz; }
+        }
+      }
+      if (o.type !== 'bousou') o.h = Math.atan2(o.vx, o.vz);
+      for (const r of R.racers) {
+        if (r.id === o.owner && now - o.born < 600) continue;
+        if (Math.hypot(r.x - o.x, r.z - o.z) < r.rad + o.rad) {
+          hitRacer(R, r, o.type === 'egg' ? 'egg' : 'spin', o);
+          o.dead = true; break;
+        }
+      }
+      if (o.dead) continue;
+      for (const h of R.objs) { // 投げた物で設置物をこわせる
+        if (h.dead || h.kind !== 'hz' || h.type === 'wax') continue;
+        if (Math.hypot(h.x - o.x, h.z - o.z) < h.rad + o.rad) { h.dead = true; o.dead = true; break; }
+      }
+    } else {
+      for (const r of R.racers) {
+        if (Math.hypot(r.x - o.x, r.z - o.z) >= r.rad + o.rad) continue;
+        if (o.type === 'wax') {
+          if ((o.cd[r.id] || 0) > now) continue;
+          o.cd[r.id] = now + 2500;
+          if (now >= r.invUntil) giveEffect(R, r, 'wax');
+          continue;
+        }
+        if (r.id === o.owner && now - o.born < 800) continue;
+        hitRacer(R, r, o.type === 'banana' ? 'spin' : 'crash', o);
+        o.dead = true; break;
       }
     }
-    if (now >= g.endsAt) endGame(room, 'imposter', '時間切れ… クルーは間に合わなかった');
-  } else if (g.phase === 'meeting') {
-    tickMeeting(room, now);
-  } else if (g.phase === 'end') {
-    if (now - g.endedAt > END_AUTO_MS) toLobby(room);
   }
-  if (room.players.size > 0) broadcast(room, now);
+  R.objs = R.objs.filter(o => !o.dead);
 }
 
-function meetView(room, v, now, part) {
-  const m = room.game.meeting;
-  return {
-    mode: m.mode, t: Math.max(0, m.modeEnds - now), dur: m.dur || 0, reason: m.reason, caller: m.callerName,
-    roster: part.map(p => ({ id: p.id, name: p.name, c: p.color, ac: p.acc, a: p.alive, voted: m.votes.has(p.id) })),
-    my: m.votes.get(v.id) || null,
-    res: m.result,
-  };
+function flags(r, now) {
+  const s = r.st;
+  return (now < s.spin ? 1 : 0) | (now < s.giant ? 2 : 0) | (now < s.boost ? 4 : 0) | (now < s.stop ? 8 : 0) |
+    (now < s.wax ? 16 : 0) | (now < s.crash ? 32 : 0) | (now < s.dark ? 64 : 0);
 }
 
-function broadcast(room, now) {
-  const g = room.game;
-  let remain = GAME_MS;
-  if (g.phase === 'playing') remain = Math.min(GAME_MS, Math.max(0, g.endsAt - now));
-  else if (g.phase === 'meeting') remain = Math.min(GAME_MS, Math.max(0, g.endsAt - g.meeting.startAt));
-  else if (g.phase === 'end') remain = g.remainAtEnd;
-
-  const part = participants(room);
-  const host = hostId(room);
-  const base = { code: room.code, ph: g.phase, remain, prog: Math.round(g.progress * 10) / 10, result: g.result };
-  let lobby = null;
-  if (g.phase === 'lobby') {
-    lobby = [...room.players.values()].sort((a, b) => a.joinOrder - b.joinOrder)
-      .map(p => ({ id: p.id, name: p.name, c: p.color, ac: p.acc, ready: p.ready, host: p.id === host }));
-    const mx = impMax(room.players.size);
-    base.cfg = { imp: Math.min(room.impCount, mx), impMax: mx };
+function tickRace(room) {
+  const R = room.race;
+  if (!R) return;
+  const T = R.T, now = Date.now(), dt = TICK_MS / 1000, racers = R.racers;
+  const started = now >= R.startAt;
+  for (const r of racers) {
+    r.scale = now < (r.st.giant || 0) ? 2 : 1;
+    r.rad = 1.8 * r.scale;
+    while (r.pending.length && r.pending[0].at <= now) r.items.push(r.pending.shift().type);
   }
-  const bodies = g.bodies;
-  const playersView = g.phase === 'lobby' ? null : part.map(p => ({
-    id: p.id, name: p.name, c: p.color, ac: p.acc, x: Math.round(p.x), y: Math.round(p.y), a: p.alive, mv: p.moving, f: p.face,
-  }));
-  const roleOf = new Map(part.map(p => [p.id, p.role]));
+  const hum = racers.filter(r => !r.cpu);
+  R.humBest = hum.length ? Math.max(...hum.map(h => h.total)) : null;
+  R.humWorst = hum.length ? Math.min(...hum.map(h => h.total)) : null;
 
-  for (const v of room.players.values()) {
-    const ghost = !v.alive || v.late || g.phase === 'end';
-    const msg = {
-      ...base,
-      me: {
-        role: v.role, alive: v.alive, late: v.late, ready: v.ready, host: v.id === host,
-        tasks: v.tasks, sl: v.slots.map(s => s.t),
-        kcd: Math.max(0, (v.killReady || 0) - now), scd: Math.max(0, (v.sabReady || 0) - now),
-        em: v.emUsed, emLock: Math.max(0, g.noMeetingUntil - now),
-      },
-    };
-    if (lobby) msg.lobby = lobby;
-    else {
-      let list = ghost ? playersView : playersView.filter(p => p.a);
-      // インポスター同士は仲間として識別できる
-      if (v.role === 'imposter') list = list.map(p => (roleOf.get(p.id) === 'imposter' ? { ...p, i: 1 } : p));
-      msg.players = list;
-      msg.bodies = bodies;
-      if (g.phase === 'meeting') msg.meet = meetView(room, v, now, part);
-      if (g.phase === 'end') msg.roster = part.map(p => ({ id: p.id, name: p.name, c: p.color, ac: p.acc, role: p.role, a: p.alive }));
+  if (started) {
+    for (const r of racers) if (r.cpu) aiStep(r, R, now, dt);
+    // ぶつかり合い（CPUだけ押し出す。プレイヤーは自分の画面で押し出す）
+    for (let i = 0; i < racers.length; i++) for (let j = i + 1; j < racers.length; j++) {
+      const a = racers[i], b = racers[j];
+      const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz), md = a.rad + b.rad;
+      if (d > 0.001 && d < md) {
+        const o = (md - d) / d;
+        const aw = a.cpu ? (b.cpu ? 0.5 : 1) : 0, bw = b.cpu ? (a.cpu ? 0.5 : 1) : 0;
+        a.x -= dx * o * aw; a.z -= dz * o * aw; b.x += dx * o * bw; b.z += dz * o * bw;
+        if (a.scale > 1 && b.scale === 1) hitRacer(R, b, 'spin', null);
+        if (b.scale > 1 && a.scale === 1) hitRacer(R, a, 'spin', null);
+      }
     }
-    io.to(v.id).volatile.emit('state', msg);
+    updateObjs(R, now, dt);
+    for (const b of R.boxes) {
+      if (!b.active) { if (now >= b.respawn) b.active = true; else continue; }
+      for (const r of racers) {
+        if (Math.hypot(r.x - b.x, r.z - b.z) < r.rad + 1.6) {
+          b.active = false; b.respawn = now + 3000;
+          if (cap(r) < 2) r.pending.push({ type: rollItem(R, r), at: now + 1000 });
+          break;
+        }
+      }
+    }
+    for (let i = R.events.length - 1; i >= 0; i--) {
+      if (R.events[i].at <= now) { const e = R.events.splice(i, 1)[0]; e.fn(); }
+    }
   }
+  // ゴール判定・順位
+  for (const r of racers) {
+    if (!r.finished && r.total >= LAPS * T.L) {
+      r.finished = true; r.finishOrder = ++R.finishCount; r.finishTime = now - R.startAt;
+      if (!r.cpu) { io.to(r.sid).emit('goal', { rank: r.finishOrder }); if (!R.firstHumanAt) R.firstHumanAt = now; }
+    }
+  }
+  ranking(R).forEach((r, i) => { r.rankPos = i + 1; });
+
+  if (!R.endAt) {
+    if (hum.length === 0) { endRace(room); return; }
+    if (hum.every(r => r.finished)) R.endAt = now + 3000;
+    else if (R.firstHumanAt && now - R.firstHumanAt > FINISH_WAIT) R.endAt = now;
+    else if (now - R.startAt > 8 * 60000) R.endAt = now;
+  }
+  if (R.endAt && now >= R.endAt) { endRace(room); return; }
+
+  io.to(room.code).emit('tick', {
+    rc: racers.map(r => ({
+      i: r.id, x: +r.x.toFixed(2), z: +r.z.toFixed(2), h: +r.h.toFixed(3), v: +r.v.toFixed(1),
+      f: flags(r, now), l: Math.max(1, Math.min(LAPS, Math.floor(r.total / T.L) + 1)), p: r.rankPos,
+      a: r.att ? r.att.type : 0, c: r.att ? r.att.count : 0, it: r.items, pn: r.pending.length, fin: r.finished ? 1 : 0
+    })),
+    ob: R.objs.map(o => ({ i: o.id, t: o.type, x: +o.x.toFixed(2), z: +o.z.toFixed(2), h: +o.h.toFixed(2) })),
+    bx: R.boxes.map(b => b.active ? 1 : 0).join(''),
+    rem: R.firstHumanAt && !R.endAt ? Math.max(0, FINISH_WAIT - (now - R.firstHumanAt)) : 0
+  });
 }
 
-setInterval(tick, 1000 / TICK_RATE);
+setInterval(() => { for (const room of rooms.values()) if (room.race) tickRace(room); }, TICK_MS);
 
-// ---------- Socket.io ----------
-io.on('connection', (socket) => {
-  socket.emit('init', { you: socket.id, REACH, SLOT_MAX, GAME_MS, ITEM_NAME, COLORS, ACCS });
-
-  const R = () => rooms.get(socket.data.code);
-  const P = () => { const r = R(); return r ? r.players.get(socket.id) : null; };
-
-  function enter(room, d) {
-    if (room.players.size >= MAX_PLAYERS) { socket.emit('joinError', 'ロビーが満員です (最大10人)'); return false; }
-    room.joinCounter += 1;
-    const used = new Set([...room.players.values()].map(p => p.color));
-    const name = String((d && d.name) || '').replace(/[<>]/g, '').trim().slice(0, 10) || ('P' + room.joinCounter);
-    let color = d && COLORS.includes(d.color) && !used.has(d.color) ? d.color : null;
-    if (!color) color = COLORS.find(c => !used.has(c)) || COLORS[room.joinCounter % COLORS.length];
-    const acc = d && ACCS.includes(d.acc) ? d.acc : 'none';
-    const late = room.game.phase !== 'lobby';
-    const p = {
-      id: socket.id, num: room.joinCounter, joinOrder: room.joinCounter, name, color, acc,
-      x: room.button.x, y: room.button.y + 100, face: 1, moving: false,
-      ready: false, late, role: null, alive: !late,
-      tasks: [], doneTasks: new Set(), slots: [], mini: null,
-      input: { x: 0, y: 0 }, lastAct: 0, lastDisc: 0, lastChat: 0,
-      killReady: 0, sabReady: 0, emUsed: false, frozenUntil: 0,
-    };
-    room.players.set(socket.id, p);
-    socket.join(room.code);
-    socket.data.code = room.code;
-    socket.emit('joined', { code: room.code });
-    socket.emit('map', mapPayload(room));
-    return true;
-  }
-
-  socket.on('createLobby', (d) => {
-    if (R()) return;
-    const room = createRoom();
-    if (!enter(room, d)) rooms.delete(room.code);
-  });
-
-  socket.on('joinLobby', (d) => {
-    if (R()) return;
-    const code = String((d && d.code) || '').trim();
-    if (!/^\d{5}$/.test(code)) { socket.emit('joinError', '5桁の数字コードを入力してください'); return; }
+// =====================================================
+//  通信
+// =====================================================
+io.on('connection', socket => {
+  socket.data.room = null;
+  const getRoom = () => socket.data.room && rooms.get(socket.data.room);
+  const leave = () => {
+    const code = socket.data.room;
+    if (!code) return;
+    socket.data.room = null;
+    socket.leave(code);
     const room = rooms.get(code);
-    if (!room) { socket.emit('joinError', 'そのコードのロビーは見つかりません'); return; }
-    enter(room, d);
-  });
+    if (!room) return;
+    room.humans.delete(socket.id);
+    if (room.race) { // レース中にぬけた人はCPUになる
+      const r = room.race.racers.find(x => x.id === socket.id);
+      if (r) { r.cpu = true; r.sid = null; r.name += '(CPU)'; r.ai = newAI(); }
+    }
+    if (room.humans.size === 0) { if (!room.race) rooms.delete(code); return; }
+    if (room.host === socket.id) room.host = room.humans.keys().next().value;
+    emitRoom(room);
+  };
+  const enter = (room, name) => {
+    room.humans.set(socket.id, { name: cleanName(name) });
+    socket.join(room.code);
+    socket.data.room = room.code;
+  };
 
-  // ロビー中のみアクセサリー変更可
-  socket.on('setAcc', (id) => {
-    const p = P(), room = R();
-    if (!p || room.game.phase !== 'lobby' || !ACCS.includes(id)) return;
-    p.acc = id;
+  socket.on('solo', d => {
+    leave();
+    const room = { code: 'S' + socket.id, solo: true, host: socket.id, map: clampMap(d && d.map), humans: new Map(), race: null };
+    rooms.set(room.code, room);
+    enter(room, d && d.name);
+    startRace(room);
   });
-
-  socket.on('input', (d) => {
-    const p = P(), room = R(); if (!p) return;
-    if (!d || typeof d !== 'object' || p.mini || room.game.phase !== 'playing') { p.input = { x: 0, y: 0 }; return; }
-    p.input = { x: (d.right ? 1 : 0) - (d.left ? 1 : 0), y: (d.down ? 1 : 0) - (d.up ? 1 : 0) };
+  socket.on('create', d => {
+    leave();
+    const room = { code: genCode(), solo: false, host: socket.id, map: 0, humans: new Map(), race: null };
+    rooms.set(room.code, room);
+    enter(room, d && d.name);
+    emitRoom(room);
   });
-  socket.on('action', () => { const p = P(); if (p) doAction(R(), p); });
-  socket.on('report', () => { const p = P(); if (p) doReport(R(), p); });
-  socket.on('kill', () => { const p = P(); if (p) doKill(R(), p); });
-  socket.on('sabotage', () => { const p = P(); if (p) doSabotage(R(), p); });
-  socket.on('discard', (i) => { const p = P(); if (p) doDiscard(R(), p, i); });
-
-  socket.on('miniEnd', (d) => {
-    const p = P(), room = R(); if (!p || !p.mini) return;
-    const m = p.mini;
-    p.mini = null;
-    if (room.game.phase !== 'playing' || !d || d.cancel) return;
-    if (!d.ok) { toast(p, '失敗… もう一度挑戦しよう', 'error'); return; }
-    if (!p.tasks.includes(m.taskId)) return;
-    if (Date.now() - m.start < MIN_MINI[m.kind]) { toast(p, '操作が速すぎる?', 'error'); return; }
-    completeTask(room, p, m.taskId);
+  socket.on('join', d => {
+    const room = rooms.get(String(d && d.code || '').trim());
+    if (!room || room.solo) return socket.emit('err', { t: 'ルームが見つかりません' });
+    if (room.race) return socket.emit('err', { t: 'いまレース中です。終わってから入ってね' });
+    if (room.humans.size >= TOTAL_RACERS) return socket.emit('err', { t: 'ルームが満員です（12人）' });
+    leave();
+    enter(room, d.name);
+    emitRoom(room);
   });
-
-  socket.on('setImp', (n) => {
-    const p = P(), room = R();
-    if (!p || room.game.phase !== 'lobby' || p.id !== hostId(room)) return;
-    room.impCount = clamp(parseInt(n, 10) || 1, 1, MAX_IMPOSTERS);
-  });
-
-  socket.on('ready', () => {
-    const p = P(), room = R();
-    if (p && room.game.phase === 'lobby' && p.id !== hostId(room)) p.ready = !p.ready;
+  socket.on('map', d => {
+    const room = getRoom();
+    if (!room || room.host !== socket.id || room.race) return;
+    room.map = clampMap(d && d.idx);
+    emitRoom(room);
   });
   socket.on('start', () => {
-    const p = P(), room = R();
-    if (!p || room.game.phase !== 'lobby' || p.id !== hostId(room)) return;
-    const part = participants(room);
-    if (part.length < MIN_PLAYERS) { toast(p, `最低${MIN_PLAYERS}人必要`, 'error'); return; }
-    if (!part.every(x => x.id === p.id || x.ready)) { toast(p, '全員の準備が完了していない', 'error'); return; }
-    startGame(room);
+    const room = getRoom();
+    if (!room || room.host !== socket.id || room.race) return;
+    startRace(room);
   });
-  socket.on('toLobby', () => { const room = R(); if (P() && room.game.phase === 'end') toLobby(room); });
-
-  socket.on('chat', (t) => {
-    const p = P(), room = R(); if (!p) return;
-    const m = room.game.meeting;
-    if (room.game.phase !== 'meeting' || !m || m.mode === 'result' || !p.alive || p.late) return;
-    const now = Date.now();
-    if (now - p.lastChat < 300) return;
-    p.lastChat = now;
-    const text = String(t || '').replace(/[<>]/g, '').trim().slice(0, 60);
-    if (text) emitRoom(room, 'chat', { n: p.name, c: p.color, t: text });
+  socket.on('state', d => {
+    const room = getRoom(), R = room && room.race;
+    if (!R || !d) return;
+    const r = R.racers.find(x => x.id === socket.id && !x.cpu);
+    if (!r || ![d.x, d.z, d.h, d.v].every(Number.isFinite)) return;
+    r.x = d.x; r.z = d.z; r.h = d.h; r.v = d.v;
+    const nr = nearest(R.T, r.x, r.z, r.seg, 30);
+    r.seg = nr.i;
+    updateProgress(r, R.T, nr);
   });
-  socket.on('vote', (target) => {
-    const p = P(), room = R(); if (!p) return;
-    const m = room.game.meeting;
-    if (room.game.phase !== 'meeting' || !m || m.mode !== 'vote' || !p.alive || p.late || m.votes.has(p.id)) return;
-    if (target !== 'skip') {
-      const t = room.players.get(target);
-      if (!t || t.late || !t.alive) return;
-    }
-    m.votes.set(p.id, target);
-    io.to(p.id).emit('sfx', 'click');
+  socket.on('item', d => {
+    const room = getRoom(), R = room && room.race;
+    if (!R || !d) return;
+    const r = R.racers.find(x => x.id === socket.id && !x.cpu);
+    if (!r) return;
+    if (d.a === 'attach') attachItem(R, r); else useItem(R, r, !!d.back);
   });
-
-  socket.on('disconnect', () => {
-    const room = R();
-    if (!room) return;
-    const p = room.players.get(socket.id);
-    if (!p) return;
-    room.players.delete(socket.id);
-    if (room.game.meeting) room.game.meeting.votes.delete(socket.id);
-    if (room.players.size === 0) { rooms.delete(room.code); return; }
-    const g = room.game;
-    if (g.phase === 'playing' || g.phase === 'meeting') {
-      if (participants(room).length === 0) { toLobby(room); return; }
-      if (g.phase === 'playing') checkWin(room, true);
-    }
-  });
+  socket.on('leave', leave);
+  socket.on('disconnect', leave);
 });
 
-server.listen(PORT, () => console.log(`Destroy or Avoid v7 (fixed ship map + ghost carry + task markers) running on :${PORT}`));
+if (require.main === module) {
+  server.listen(PORT, () => console.log('スーパー買い物カート server on ' + PORT));
+}
+module.exports = { MAPS, buildPts, prepTrack, nearest, pointAtS, rooms, startRace, tickRace, aiStep, newAI, useItem, attachItem, io, server };
