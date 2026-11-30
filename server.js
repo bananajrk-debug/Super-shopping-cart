@@ -114,22 +114,41 @@ function angDiff(a, b) {
 }
 function stepKart(k, inp, dt, now) {
   const st = k.st;
-  let maxV = 40 * (k.skill || 1), accel = 24, grip = 1;
+  let maxV = 40 * (k.skill || 1), accel = 24, grip = 1, turnMul = 1;
   let thr = inp.throttle, steer = inp.steer;
   if (now < st.boost) { maxV *= 1.5; thr = 1; accel = 70; }
+  else if (now < st.mt) { maxV *= 1.32; thr = 1; accel = 60; }
   if (now < st.giant) maxV *= 1.15;
   if (now < st.dark) maxV *= 0.7;
   const stun = now < st.spin || now < st.stop;
   if (stun) { thr = 0; steer = 0; k.v *= Math.pow(0.12, dt); }
-  if (now < st.crash) { thr = 0; k.v *= Math.pow(0.02, dt); }
-  if (now < st.wax) { steer = Math.sin(now / 170) * 0.7; grip = 0.12; }
+  if (now < st.crash || now < st.stall) { thr = 0; k.v *= Math.pow(0.02, dt); }
+  const waxed = now < st.wax;
+  if (waxed) { steer = Math.sin(now / 170) * 0.7; grip = 0.12; }
+  // ドリフト（Kを押しながら曲がる → 離すとミニターボ）
+  if (k.drift) {
+    if (!inp.drift || stun || waxed || k.v < 12 || now < st.crash) {
+      const lv = k.drift.lv;
+      if (lv > 0 && !stun && !waxed) { st.mt = now + [0, 600, 1100, 1600][lv]; k.mtFire = lv; }
+      k.drift = null;
+    } else {
+      const s = steer * k.drift.dir;
+      steer = k.drift.dir * (0.72 + 0.48 * s);
+      turnMul = 1.18; grip = 0.45; maxV *= 0.97;
+      k.drift.c += dt * (1 + 0.6 * Math.max(0, s));
+      k.drift.lv = k.drift.c > 2.7 ? 3 : k.drift.c > 1.7 ? 2 : k.drift.c > 0.8 ? 1 : 0;
+    }
+  } else if (inp.drift && Math.abs(steer) > 0.1 && k.v > 18 && !stun && !waxed) {
+    k.drift = { dir: Math.sign(steer), c: 0, lv: 0 };
+    k.hop = 1;
+  }
   if (thr > 0) k.v += accel * thr * dt * (k.v < 0 ? 2 : 1);
   else if (thr < 0) { if (k.v > 0) k.v -= 50 * dt * -thr; else k.v -= 16 * dt * -thr; }
   else k.v -= Math.sign(k.v) * Math.min(Math.abs(k.v), 9 * dt);
   if (k.v > maxV) k.v = Math.max(maxV, k.v - 35 * dt);
   if (k.v < -14) k.v = -14;
   const sf = Math.min(1, Math.abs(k.v) / 10);
-  const tr = 2.4 * (1 - 0.3 * Math.min(1, Math.abs(k.v) / 45));
+  const tr = 2.4 * (1 - 0.3 * Math.min(1, Math.abs(k.v) / 45)) * turnMul;
   k.h -= steer * tr * sf * dt * (k.v < 0 ? -1 : 1);
   if (k.mh == null) k.mh = k.h;
   k.mh += angDiff(k.h, k.mh) * Math.min(1, dt * grip * 10);
@@ -145,6 +164,7 @@ function clampWall(k, T, dt) {
     k.x -= nx * over; k.z -= nz * over;
     const into = (Math.sin(k.mh) * nx + Math.cos(k.mh) * nz) * sg * (k.v < 0 ? -1 : 1);
     if (into > 0) k.v *= Math.max(0, 1 - into * 2.5 * dt);
+    nr.wall = sg;
   }
   return nr;
 }
@@ -176,7 +196,7 @@ function roomInfo(room) {
 const emitRoom = room => io.to(room.code).emit('room', roomInfo(room));
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 function newAI() {
-  return { lane: (Math.random() * 2 - 1) * 0.5, laneT: 0, itemT: 0, baseSkill: 0.86 + Math.random() * 0.11, seed: Math.random() * 10, stuck: 0 };
+  return { lane: (Math.random() * 2 - 1) * 0.5, laneT: 0, itemT: 0, baseSkill: 0.9 + Math.random() * 0.1, seed: Math.random() * 10, stuck: 0, curve: 0 };
 }
 
 function startRace(room) {
@@ -184,7 +204,7 @@ function startRace(room) {
   const T = prepTrack(buildPts(def.ctrl), HALF_W);
   const R = {
     code: room.code, T, racers: [], objs: [], boxes: [], events: [], oid: 0,
-    startAt: Date.now() + 4000, finishCount: 0, firstHumanAt: 0, endAt: 0, saleUntil: 0
+    startAt: Date.now() + 5000, finishCount: 0, firstHumanAt: 0, endAt: 0, saleUntil: 0, teidenUntil: 0
   };
   const humans = [...room.humans.entries()];
   const names = shuffle(CPU_NAMES.slice());
@@ -197,14 +217,18 @@ function startRace(room) {
     const p = pointAtS(T, T.L - back);
     const lat = (col ? 0.35 : -0.35) * T.half;
     const h = Math.atan2(p.tx, p.tz);
+    const hi = humans.findIndex(([sid]) => sid === d.id);
+    const ci = hi >= 0 ? hi : humans.length + gi; // プレイヤーには赤・青・緑…の目立つ色
     R.racers.push({
-      ...d, color: COLORS[gi % COLORS.length],
+      ...d, color: COLORS[ci % COLORS.length],
       x: p.x - p.tz * lat, z: p.z + p.tx * lat, h, mh: h, v: 0, seg: p.i,
       total: -back, lastS: T.L - back, st: {}, items: [], pending: [], att: null,
       invUntil: 0, immuneUntil: 0, scale: 1, rad: 1.8, skill: 1,
       finished: false, finishOrder: 0, finishTime: 0, rankPos: gi + 1,
       ai: d.cpu ? newAI() : null
     });
+    const last = R.racers[R.racers.length - 1];
+    if (last.cpu && Math.random() < 0.4) last.st.mt = R.startAt + 900 + Math.random() * 600; // CPUのスタートダッシュ
   });
   // アイテムボックス（3か所×5個）
   [0.12, 0.45, 0.76].forEach(f => {
@@ -246,19 +270,38 @@ const cap = r => r.items.length + r.pending.length + (r.att ? 1 : 0);
 const msgTo = (r, t) => { if (!r.cpu && r.sid) io.to(r.sid).emit('msg', { t, s: 1 }); };
 const announce = (R, t) => io.to(R.code).emit('msg', { t });
 
+// 順位ごとのアイテム確率（強いアイテムは下の順位ほど出る。1〜3位には強いアイテムは出ない）
+const STRONG = new Set(['gyomu', 'teiden', 'timesale']);
+const ITEM_TABLE = [
+  [1, { banana: 34, egg: 22, tuna: 14, wax: 15, danball: 15 }],
+  [3, { banana: 20, egg: 20, tuna: 18, wax: 12, danball: 10, komugi: 10, cola: 10 }],
+  [6, { banana: 8, egg: 14, tuna: 14, wax: 8, danball: 6, komugi: 14, cola: 20, bousou: 14, gyomu: 2 }],
+  [9, { egg: 6, tuna: 8, wax: 4, komugi: 10, cola: 28, bousou: 18, gyomu: 16, teiden: 4, timesale: 6 }],
+  [12, { tuna: 4, cola: 28, bousou: 12, gyomu: 28, teiden: 12, timesale: 16 }]
+];
 function rollItem(R, r) {
-  const n = R.racers.length, f = n > 1 ? (r.rankPos - 1) / (n - 1) : 0.5; // 0=先頭 1=最下位
-  const now = Date.now();
-  const w = {
-    banana: 30 * (1 - f) + 4, egg: 18 * (1 - f) + 8, tuna: 16 * (1 - f * 0.6) + 5, wax: 10,
-    danball: 10 * (1 - f) + 3, komugi: 3 + 8 * f, cola: 4 + 22 * f, bousou: 1 + 14 * f,
-    gyomu: f > 0.35 ? 16 * f : 0, teiden: f > 0.6 ? 9 * f : 0,
-    timesale: (f > 0.3 && now > R.saleUntil) ? 6 * f : 0
-  };
+  const now = Date.now(), n = R.racers.length;
+  const pos = Math.round((r.rankPos - 1) / Math.max(1, n - 1) * 11) + 1; // 12人換算の順位
+  let b = ITEM_TABLE.findIndex(([maxPos]) => pos <= maxPos);
+  // 1位からかなり離されていたら1段階強いテーブルにする
+  const leader = R.racers.find(o => o.rankPos === 1);
+  if (r.rankPos > 3 && leader && leader.total - r.total > R.T.L * 0.3) b = Math.min(ITEM_TABLE.length - 1, b + 1);
+  const w = Object.assign({}, ITEM_TABLE[b][1]);
+  if (r.rankPos <= 3) for (const k of STRONG) delete w[k];
+  if (now < R.saleUntil) delete w.timesale;    // タイムセールと停電は同時に1つまで
+  if (now < R.teidenUntil) delete w.teiden;
+  if (R.objs.filter(o => o.type === 'bousou').length >= 2) delete w.bousou;
   let sum = 0;
   for (const k in w) sum += w[k];
   let x = Math.random() * sum;
-  for (const k in w) { x -= w[k]; if (x <= 0) { if (k === 'timesale') R.saleUntil = now + 12000; return k; } }
+  for (const k in w) {
+    x -= w[k];
+    if (x <= 0) {
+      if (k === 'timesale') R.saleUntil = now + 15000;
+      if (k === 'teiden') R.teidenUntil = now + 15000;
+      return k;
+    }
+  }
   return 'banana';
 }
 
@@ -346,7 +389,13 @@ function useItem(R, r, back) {
     case 'gyomu': giveEffect(R, r, 'giant'); announce(R, `⭐ ${r.name} が業務用カートに乗りかえた！`); break;
     case 'teiden': {
       announce(R, `🔌 停電！ ${r.name} 以外が真っ暗に！`);
-      for (const o of R.racers) if (o !== r && now >= o.invUntil) giveEffect(R, o, 'dark');
+      R.teidenUntil = now + 12000;
+      const n = R.racers.length;
+      for (const o of R.racers) {
+        if (o === r || now < o.invUntil) continue;
+        o.att = null; // 暗くなって後ろのアイテムを落とす
+        giveEffect(R, o, 'dark', 1500 + 2000 * (1 - (o.rankPos - 1) / Math.max(1, n - 1))); // 上の順位ほど長い
+      }
       break;
     }
     case 'komugi': {
@@ -404,6 +453,9 @@ function aiStep(r, R, now, dt) {
     else if (r.total < R.humBest - 60) rb = 1.02;
   }
   r.skill = ai.baseSkill * rb;
+  // カーブを抜けたらときどきミニターボ（プレイヤーのドリフトに対抗）
+  if (curv > 0.6) ai.curve += dt;
+  else { if (ai.curve > 0.8 && Math.random() < 0.45) r.st.mt = now + 500 + Math.min(900, ai.curve * 300); ai.curve = 0; }
   stepKart(r, { throttle: thr, steer }, dt, now);
   const nr = clampWall(r, T, dt);
   updateProgress(r, T, nr);
@@ -508,8 +560,8 @@ function updateObjs(R, now, dt) {
 
 function flags(r, now) {
   const s = r.st;
-  return (now < s.spin ? 1 : 0) | (now < s.giant ? 2 : 0) | (now < s.boost ? 4 : 0) | (now < s.stop ? 8 : 0) |
-    (now < s.wax ? 16 : 0) | (now < s.crash ? 32 : 0) | (now < s.dark ? 64 : 0);
+  return (now < s.spin ? 1 : 0) | (now < s.giant ? 2 : 0) | (now < s.boost || now < s.mt ? 4 : 0) | (now < s.stop ? 8 : 0) |
+    (now < s.wax ? 16 : 0) | (now < s.crash ? 32 : 0) | (now < s.dark ? 64 : 0) | (r.cpu ? 0 : (r.cf || 0));
 }
 
 function tickRace(room) {
@@ -521,6 +573,11 @@ function tickRace(room) {
     r.scale = now < (r.st.giant || 0) ? 2 : 1;
     r.rad = 1.8 * r.scale;
     while (r.pending.length && r.pending[0].at <= now) r.items.push(r.pending.shift().type);
+    // 卵パックは手に入れたらすぐカートのまわりに出てくる
+    if (!r.att) {
+      const ei = r.items.indexOf('egg');
+      if (ei >= 0) { r.items.splice(ei, 1); r.att = { type: 'egg', count: 3 }; }
+    }
   }
   const hum = racers.filter(r => !r.cpu);
   R.humBest = hum.length ? Math.max(...hum.map(h => h.total)) : null;
@@ -545,7 +602,7 @@ function tickRace(room) {
       if (!b.active) { if (now >= b.respawn) b.active = true; else continue; }
       for (const r of racers) {
         if (Math.hypot(r.x - b.x, r.z - b.z) < r.rad + 1.6) {
-          b.active = false; b.respawn = now + 3000;
+          b.active = false; b.respawn = now + 2500;
           if (cap(r) < 2) r.pending.push({ type: rollItem(R, r), at: now + 1000 });
           break;
         }
@@ -654,6 +711,7 @@ io.on('connection', socket => {
     const r = R.racers.find(x => x.id === socket.id && !x.cpu);
     if (!r || ![d.x, d.z, d.h, d.v].every(Number.isFinite)) return;
     r.x = d.x; r.z = d.z; r.h = d.h; r.v = d.v;
+    r.cf = (d.cf | 0) & (4 | 128 | 256 | 512 | 1024 | 2048); // ドリフト・ブースト・店員の表示用
     const nr = nearest(R.T, r.x, r.z, r.seg, 30);
     r.seg = nr.i;
     updateProgress(r, R.T, nr);
@@ -672,4 +730,4 @@ io.on('connection', socket => {
 if (require.main === module) {
   server.listen(PORT, () => console.log('スーパー買い物カート server on ' + PORT));
 }
-module.exports = { MAPS, buildPts, prepTrack, nearest, pointAtS, rooms, startRace, tickRace, aiStep, newAI, useItem, attachItem, io, server };
+module.exports = { rollItem, MAPS, buildPts, prepTrack, nearest, pointAtS, rooms, startRace, tickRace, aiStep, newAI, useItem, attachItem, io, server };
