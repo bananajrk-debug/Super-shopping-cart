@@ -301,7 +301,9 @@ const ITEM_KEYS = Object.keys(ITEMS);
 const MAP_INFO = [
   { name: 'ショッピングモール店内', desc: '商品棚の間をかけぬける定番コース', ic: '🏬' },
   { name: '屋上駐車場', desc: '夕焼けの屋上。長い直線とヘアピン', ic: '🅿️' },
-  { name: '巨大倉庫', desc: '段ボールだらけの薄暗い倉庫。急カーブ多め', ic: '📦' }
+  { name: '巨大倉庫', desc: '段ボールだらけの薄暗い倉庫。急カーブ多め', ic: '📦' },
+  { name: '冷凍食品コーナー', desc: '小人サイズ！ 交互に開く冷凍ケースの扉とアイスバーン', ic: '❄️' },
+  { name: '青果売り場', desc: '小人サイズ！ 転がる巨大オレンジとブロッコリーの森', ic: '🍊' }
 ];
 
 // =====================================================
@@ -355,11 +357,13 @@ function stepKart(k, inp, dt, now) {
   else if (now < st.mt) { maxV *= st.mtP || 1.12; thr = 1; accel = 34; } // ミニターボ（コーラより弱い）
   if (now < st.giant) maxV *= 1.15;
   if (now < st.dark) maxV *= 0.7;
+  if (now < st.squash) { maxV *= 0.55; accel *= 0.6; } // ぺちゃんこ
   const stun = now < st.spin || now < st.stop;
   if (stun) { thr = 0; steer = 0; k.v *= Math.pow(0.12, dt); }
   if (now < st.crash || now < st.stall) { thr = 0; k.v *= Math.pow(0.02, dt); }
   const waxed = now < st.wax;
   if (waxed) { steer = Math.sin(now / 170) * 0.7; grip = 0.12; }
+  else if (k.ice) grip = 0.3; // アイスバーン
   // ドリフト（Kを押しながら曲がる → 離すとミニターボ）
   if (k.drift) {
     if (!inp.drift || stun || waxed || k.v < 12 || now < st.crash) {
@@ -389,13 +393,13 @@ function stepKart(k, inp, dt, now) {
     // 進む道すじが円をえがく（回転の中心はカートから離れたところ）
     // 内側に切る(右ドリフトならD)ほど小回り、外側に切る(A)ほど大回り
     const d = k.drift, s = Math.max(-1, Math.min(1, steer * d.dir));
-    const f = s >= 0 ? 0.85 + 0.65 * s : 0.85 + 0.65 * s * 0.95; // D:1.5  なし:0.85  A:0.23
+    const f = s >= 0 ? 0.85 + 0.45 * s : 0.85 + 0.65 * s * 0.95; // 内側:1.3  なし:0.85  外側:0.23
     k.mh -= d.dir * f * tr * sf * dt;
     // 車体は進む向きより少し内側を向く（後ろが外にすべる）
     const target = -d.dir * (0.3 + 0.12 * s);
     k.da += (target - k.da) * Math.min(1, dt * 6);
     k.h = k.mh + k.da;
-    d.c += dt * (1 + 0.6 * Math.max(0, s));
+    d.c += dt * (1 + 0.6 * Math.max(0, s)) * (k.ice ? 1.4 : 1); // 氷の上はためやすい
     d.lv = d.c > 2.7 ? 3 : d.c > 1.7 ? 2 : d.c > 0.8 ? 1 : 0;
   } else {
     k.h -= steer * tr * sf * dt * (k.v < 0 ? -1 : 1);
@@ -421,6 +425,59 @@ function clampWall(k, T, dt) {
   }
   return nr;
 }
+
+// =====================================================
+//  ギミック（server.js と index.html で同じ処理）
+//  どのギミックも「どこか1か所は必ず通れる」ようにしてある
+// =====================================================
+const wrapS = (T, d) => d > T.L / 2 ? d - T.L : d < -T.L / 2 ? d + T.L : d;
+const cyc = (t, P, ph) => ((((t / P) + ph) % 1) + 1) % 1;
+// 冷凍ケースの扉：[左の閉まり具合, 右の閉まり具合]（0=開いている 1=閉まっている）。左右が同時に閉まることはない
+function doorState(g, t) {
+  const u = cyc(t, g.period, g.ph);
+  const ramp = (a, b, c, d) => u < a ? 0 : u < b ? (u - a) / (b - a) : u < c ? 1 : u < d ? 1 - (u - c) / (d - c) : 0;
+  return [ramp(0, 0.1, 0.4, 0.5), ramp(0.5, 0.6, 0.9, 1.0)];
+}
+// 転がるオレンジ：コースを左右に行ったり来たり（オレンジより道のほうが広いので、すき間が必ずある）
+function orangeLat(g, t, half) { return Math.sin(cyc(t, g.period, g.ph) * Math.PI * 2) * (half - g.r - 0.5); }
+// ミスト：左だけ → 止まる → 右だけ → 止まる（-1=左 1=右 0=止まっている）
+function mistSide(g, t) { const u = cyc(t, g.period, g.ph); return u < 0.4 ? -1 : u < 0.5 ? 0 : u < 0.9 ? 1 : 0; }
+function gimmickPhysics(k, T, gims, t, nr) {
+  let ev = null;
+  k.ice = false;
+  if (!gims || !gims.length) return ev;
+  const rad = 1.6 * (k.scale || 1);
+  for (const g of gims) {
+    if (g.type === 'ice') { const a = wrapS(T, nr.s - g.s0); if (a >= 0 && a <= g.len) k.ice = true; continue; }
+    const ds = wrapS(T, nr.s - g.s);
+    if (Math.abs(ds) > 25) continue;
+    if (g.type === 'door') {
+      const [cl, cr] = doorState(g, t), th = 1.2 + rad;
+      const hit = (cl > 0.55 && nr.lat < rad * 0.6) || (cr > 0.55 && nr.lat > -rad * 0.6);
+      if (hit && Math.abs(ds) < th) {
+        const side = ds < 0 ? -1 : 1, p = pointAtS(T, g.s + side * th);
+        k.x = p.x - p.tz * nr.lat; k.z = p.z + p.tx * nr.lat;
+        const along = (Math.sin(k.mh) * p.tx + Math.cos(k.mh) * p.tz) * k.v;
+        if (along * -side > 0) { k.v *= 0.2; ev = ev || 'bonk'; }
+      }
+    } else if (g.type === 'pillar' || g.type === 'orange') {
+      const lat = g.type === 'orange' ? orangeLat(g, t, T.half) : g.lat;
+      const cx = g.bx - g.btz * lat, cz = g.bz + g.btx * lat;
+      const dx = k.x - cx, dz = k.z - cz, d = Math.hypot(dx, dz), md = g.r + rad;
+      if (d < md && d > 0.001) {
+        k.x = cx + dx / d * md; k.z = cz + dz / d * md;
+        const into = -(Math.sin(k.mh) * dx + Math.cos(k.mh) * dz) / d * Math.sign(k.v || 1);
+        if (g.type === 'orange') ev = 'spin';
+        else if (into > 0.2) { k.v *= 0.55; ev = ev || 'bonk'; }
+      }
+    } else if (g.type === 'mist') {
+      const sd = mistSide(g, t);
+      if (sd && Math.abs(ds) < g.len / 2 && nr.lat * sd > 0) ev = ev || 'wax';
+    }
+  }
+  return ev;
+}
+
 
 // =====================================================
 //  Three.js の準備
@@ -1128,6 +1185,274 @@ const THEMES = {
   }
 };
 
+// =====================================================
+//  小人サイズのマップ（カートはそのまま、まわりの物が巨大）
+// =====================================================
+function ribbonS(T, s0, len, o0, o1, y, mat, vScale) { // コースの一部分だけの帯
+  const n = Math.max(2, Math.ceil(len / 3)), pos = new Float32Array((n + 1) * 6), uv = new Float32Array((n + 1) * 4), idx = [];
+  for (let k = 0; k <= n; k++) {
+    const s = s0 + len * k / n, p = pointAtS(T, s), nx = -p.tz, nz = p.tx;
+    pos.set([p.x + nx * o0, y, p.z + nz * o0, p.x + nx * o1, y, p.z + nz * o1], k * 6);
+    uv.set([0, (s - s0) / vScale, 1, (s - s0) / vScale], k * 4);
+    if (k < n) { const a = k * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  }
+  const gm = new THREE.BufferGeometry();
+  gm.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  gm.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  gm.setAttribute('normal', new THREE.BufferAttribute(new Float32Array((n + 1) * 6).map((_, i) => i % 3 === 1 ? 1 : 0), 3));
+  gm.setIndex(idx);
+  const m = new THREE.Mesh(gm, mat);
+  m.receiveShadow = HQ;
+  return m;
+}
+function stationGroup(g) { // ギミックの場所に、コースの向きをそろえたグループ（ローカルz=進む向き、ローカルx=-横）
+  const grp = new THREE.Group();
+  grp.position.set(g.bx, 0, g.bz);
+  grp.rotation.y = Math.atan2(g.btx, g.btz);
+  return grp;
+}
+const orangeTex = keep(ctex(256, 128, (g, w, h) => {
+  g.fillStyle = '#ff9a1f'; g.fillRect(0, 0, w, h);
+  noise(g, w, h, ['#f08400', '#ffb347', '#e67700'], 1800, 3);
+  g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(0, 10, w, 18);
+}));
+const frostTex = keep(ctex(128, 256, (g, w, h) => {
+  g.fillStyle = 'rgba(200,235,255,0.35)'; g.fillRect(0, 0, w, h);
+  noise(g, w, h, ['rgba(255,255,255,.55)', 'rgba(230,248,255,.4)'], 900, 3);
+  const gr = g.createLinearGradient(0, h * 0.7, 0, h); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(1, 'rgba(255,255,255,.75)');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+}));
+const iceTex = keep(ctex(256, 256, (g, w, h) => {
+  g.fillStyle = '#9fd8f5'; g.fillRect(0, 0, w, h);
+  noise(g, w, h, ['#c4eafc', '#7fc8ee', '#e6f7ff'], 1600, 4);
+  g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 2;
+  for (let i = 0; i < 9; i++) { g.beginPath(); let x = Math.random() * w, y = Math.random() * h; g.moveTo(x, y); for (let k = 0; k < 4; k++) { x += (Math.random() - 0.5) * 70; y += (Math.random() - 0.5) * 70; g.lineTo(x, y); } g.stroke(); }
+}, true));
+const GM_MAT = {
+  doorFrame: keep(new THREE.MeshStandardMaterial({ color: 0x1e88e5, metalness: 0.5, roughness: 0.3 })),
+  glass: keep(new THREE.MeshStandardMaterial({ map: frostTex, color: 0x9fd9ff, transparent: true, opacity: 0.9, roughness: 0.05, metalness: 0.1, emissive: 0x2a6f9e, emissiveIntensity: 0.25, side: THREE.DoubleSide, depthWrite: false })),
+  orange: keep(new THREE.MeshStandardMaterial({ map: orangeTex, roughness: 0.55 })),
+  leaf: keep(new THREE.MeshStandardMaterial({ color: 0x3f9a2b, roughness: 0.6 })),
+  ice: keep(new THREE.MeshStandardMaterial({ map: iceTex, roughness: 0.04, metalness: 0.15, transparent: true, opacity: 0.92 })),
+  cup: keep(new THREE.MeshStandardMaterial({ map: keep(ctex(128, 64, (g, w, h) => { for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? '#ffffff' : '#f48fb1'; g.fillRect(i * 16, 0, 16, h); } g.fillStyle = '#c2185b'; g.font = 'bold 20px sans-serif'; g.fillText('ICE', 44, 40); })), roughness: 0.5 })),
+  cream: [0xfff3e0, 0xf8bbd0, 0x8d6e63, 0xc5e1a5].map(c => keep(new THREE.MeshStandardMaterial({ color: c, roughness: 0.75 }))),
+  broc: keep(new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.85 })),
+  brocDark: keep(new THREE.MeshStandardMaterial({ color: 0x1b5e20, roughness: 0.9 })),
+  stem: keep(new THREE.MeshStandardMaterial({ color: 0x9ccc65, roughness: 0.7 })),
+  pipe: keep(new THREE.MeshStandardMaterial({ color: 0x90a4ae, metalness: 0.7, roughness: 0.3 })),
+  wet: keep(new THREE.MeshStandardMaterial({ color: 0x9be8ff, transparent: true, opacity: 0.0, roughness: 0.02, depthWrite: false })),
+  hazard: keep(new THREE.MeshStandardMaterial({ map: keep(ctex(128, 16, g => { for (let i = 0; i < 16; i++) { g.fillStyle = i % 2 ? '#ffd600' : '#222'; g.beginPath(); g.moveTo(i * 8, 0); g.lineTo(i * 8 + 8, 0); g.lineTo(i * 8, 16); g.lineTo(i * 8 - 8, 16); g.fill(); } }, true)), roughness: 0.6 }))
+};
+function buildGimmicks(W, T, gims, zones) {
+  const ups = [];
+  for (const z of zones) { // ゾーンの入口の看板
+    const p = pointAtS(T, z.s0 - 14), g = new THREE.Group();
+    g.position.set(p.x, 0, p.z); g.rotation.y = Math.atan2(p.tx, p.tz);
+    const col = z.kind === 'doors' || z.kind === 'ice' ? ['#1565c0', '#ffffff'] : ['#e65100', '#fff8e1'];
+    const b = new THREE.Mesh(new THREE.BoxGeometry(T.half * 2 + 3, 3.4, 0.5), textMat(z.sign, T.half * 2 + 3, 3.4, col[0], col[1]));
+    b.position.y = 13; g.add(b);
+    for (const sx of [-1, 1]) g.add(box(0.8, 14.7, 0.8, M.metal, sx * (T.half + 1.6), 7.35, 0));
+    const stripe = new THREE.Mesh(new THREE.PlaneGeometry(T.half * 2, 1.6), GM_MAT.hazard);
+    stripe.rotation.x = -Math.PI / 2; stripe.position.y = 0.07; g.add(stripe);
+    shadowAll(g); W.add(g);
+  }
+  for (const g of gims) {
+    if (g.type === 'ice') { W.add(ribbonS(T, g.s0, g.len, -T.half, T.half, 0.05, GM_MAT.ice, 26)); continue; }
+    const st = stationGroup(g);
+    W.add(st);
+    if (g.type === 'door') {
+      // 冷凍ケースのわく（上のはり）＋左右の扉。扉はコースのはしにちょうつがい
+      const H = 26;
+      for (const sx of [-1, 1]) st.add(box(1.4, H + 2, 2.2, GM_MAT.doorFrame, sx * (T.half + 0.7), (H + 2) / 2, 0));
+      st.add(box(T.half * 2 + 2.8, 2.4, 2.4, GM_MAT.doorFrame, 0, H + 1.2, 0));
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(T.half * 2, 0.3, 1.2), new THREE.MeshBasicMaterial({ color: 0xe1f5fe })); lamp.position.set(0, H - 0.2, 0); st.add(lamp);
+      const doors = [];
+      for (const sg of [-1, 1]) { // sg=-1 が左（cl）、+1 が右（cr）
+        const hinge = new THREE.Group(); hinge.position.x = -sg * T.half; st.add(hinge);
+        const panel = new THREE.Group(); panel.position.x = sg * T.half / 2; hinge.add(panel);
+        const wdt = T.half - 0.2;
+        panel.add(box(wdt, 0.8, 0.5, GM_MAT.doorFrame, 0, 0.8, 0));
+        panel.add(box(wdt, 0.8, 0.5, GM_MAT.doorFrame, 0, H - 0.6, 0));
+        for (const ex of [-1, 1]) panel.add(box(0.8, H, 0.5, GM_MAT.doorFrame, ex * (wdt / 2 - 0.4), H / 2 + 0.2, 0));
+        const gl = new THREE.Mesh(new THREE.PlaneGeometry(wdt - 1.6, H - 2), GM_MAT.glass); gl.position.y = H / 2 + 0.2; gl.userData.noShadow = true; panel.add(gl);
+        const handle = box(0.4, 7, 0.6, M.metal, sg * (wdt / 2 - 1.6), H / 2, 0.6); panel.add(handle);
+        shadowAll(panel);
+        doors.push({ hinge, sg });
+      }
+      const hz = new THREE.Mesh(new THREE.PlaneGeometry(T.half * 2, 1.4), GM_MAT.hazard); hz.rotation.x = -Math.PI / 2; hz.position.y = 0.07; st.add(hz);
+      ups.push(t => {
+        const [cl, cr] = doorState(g, t);
+        for (const d of doors) d.hinge.rotation.y = -d.sg * Math.PI / 2 * (1 - (d.sg < 0 ? cl : cr));
+      });
+    } else if (g.type === 'orange') {
+      const o = new THREE.Group();
+      const ball = new THREE.Mesh(geo('orangeBall', () => new THREE.SphereGeometry(1, 28, 20)), GM_MAT.orange); ball.scale.setScalar(g.r); o.add(ball);
+      const stem = cyl(0.25, 0.8, IM.brown, 0, g.r, 0); o.add(stem);
+      const lf = new THREE.Mesh(geo('oLeaf', () => new THREE.SphereGeometry(1, 10, 6)), GM_MAT.leaf); lf.scale.set(1.2, 0.15, 0.6); lf.position.set(0.8, g.r + 0.1, 0); o.add(lf);
+      shadowAll(o);
+      const holder = new THREE.Group(); holder.add(o); st.add(holder);
+      for (const sx of [-1, 1]) { // はしの木箱（オレンジが出てくる所）
+        const crate = box(4, 3, 7, new THREE.MeshStandardMaterial({ map: woodTex(), roughness: 0.8 }), sx * (T.half + 3), 1.5, 0); crate.castShadow = HQ; st.add(crate);
+      }
+      ups.push(t => {
+        const lat = orangeLat(g, t, T.half);
+        holder.position.set(-lat, g.r, 0);
+        o.rotation.z = lat / g.r;
+      });
+    } else if (g.type === 'pillar') {
+      const lx = -g.lat;
+      if (g.deco === 'cup') { // 巨大アイスのカップ
+        const c = new THREE.Group();
+        const cupM = new THREE.Mesh(new THREE.CylinderGeometry(g.r, g.r * 0.82, 6, 24, 1, true), GM_MAT.cup); cupM.position.y = 3; c.add(cupM);
+        const lid = new THREE.Mesh(new THREE.CylinderGeometry(g.r * 0.82, g.r * 0.82, 0.2, 24), GM_MAT.cup); lid.position.y = 0.1; c.add(lid);
+        const cream = new THREE.Mesh(new THREE.SphereGeometry(g.r * 0.95, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), pick(GM_MAT.cream)); cream.position.y = 6; cream.scale.y = 0.7; c.add(cream);
+        const spoon = box(0.9, 5, 0.25, new THREE.MeshStandardMaterial({ color: 0xd7b98e }), 1.2, 8.5, 0); spoon.rotation.z = 0.35; c.add(spoon);
+        c.position.x = lx; shadowAll(c); st.add(c);
+      } else { // 巨大ブロッコリーの木
+        const b = new THREE.Group();
+        b.add(cyl(g.r, 8, GM_MAT.stem, 0, 4, 0, 0, 0, 14));
+        for (let i = 0; i < 9; i++) {
+          const a = i / 9 * Math.PI * 2, rr = i === 0 ? 0 : 3 + Math.random() * 1.5;
+          const sp = new THREE.Mesh(geo('broc', () => new THREE.IcosahedronGeometry(1, 2)), i % 3 ? GM_MAT.broc : GM_MAT.brocDark);
+          sp.scale.setScalar(3 + Math.random() * 1.6); sp.position.set(Math.cos(a) * rr, 10 + Math.random() * 2.5 + (i === 0 ? 2 : 0), Math.sin(a) * rr); b.add(sp);
+        }
+        b.position.x = lx; shadowAll(b); st.add(b);
+      }
+    } else if (g.type === 'mist') {
+      // コースの両はしにスプリンクラーのパイプ。ぬれる側にきりが出る
+      const wetL = new THREE.Mesh(new THREE.PlaneGeometry(T.half, g.len), GM_MAT.wet.clone()), wetR = wetL.clone(); wetR.material = GM_MAT.wet.clone();
+      for (const [m, sg] of [[wetL, -1], [wetR, 1]]) { m.rotation.x = -Math.PI / 2; m.position.set(-sg * T.half / 2, 0.06, 0); st.add(m); }
+      for (const sx of [-1, 1]) {
+        const pipe = cyl(0.5, g.len, GM_MAT.pipe, sx * (T.half + 0.6), 1.2, 0, Math.PI / 2, 0, 10); st.add(pipe);
+        for (let k = -2; k <= 2; k++) st.add(cyl(0.35, 1.2, GM_MAT.pipe, sx * (T.half + 0.6), 2.2, k * g.len / 5));
+      }
+      ups.push((t, tnow, dt) => {
+        const sd = mistSide(g, t);
+        wetL.material.opacity += ((sd < 0 ? 0.45 : 0.08) - wetL.material.opacity) * Math.min(1, dt * 4);
+        wetR.material.opacity += ((sd > 0 ? 0.45 : 0.08) - wetR.material.opacity) * Math.min(1, dt * 4);
+        if (!sd) return;
+        const n = HQ ? 6 : 3;
+        for (let i = 0; i < n; i++) {
+          const lat = sd * (0.6 + Math.random() * (T.half - 0.6)), al = (Math.random() - 0.5) * g.len;
+          const x = g.bx - g.btz * lat + g.btx * al, z = g.bz + g.btx * lat + g.btz * al;
+          PN.emit(x, 3 + Math.random() * 3, z, R(1.5), -1 - Math.random() * 2, R(1.5), 0.9, 1.6, pick([0xe1f5fe, 0xffffff, 0xb3e5fc]), 0.35, 0, 1.2, 1);
+        }
+      });
+    }
+  }
+  return ups;
+}
+let _woodTex = null;
+function woodTex() {
+  if (_woodTex) return _woodTex;
+  _woodTex = keep(ctex(128, 128, (g, w, h) => {
+    g.fillStyle = '#c8955b'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 32) { g.fillStyle = y % 64 ? '#bb8a52' : '#d1a066'; g.fillRect(0, y, w, 30); g.fillStyle = '#8d5f34'; g.fillRect(0, y + 30, w, 2); }
+    noise(g, w, h, ['rgba(120,80,40,.35)', 'rgba(230,190,130,.3)'], 400, 6);
+    g.fillStyle = 'rgba(90,50,20,.55)'; g.font = 'bold 18px sans-serif'; g.fillText('FARM FRESH', 10, 56);
+  }, true));
+  return _woodTex;
+}
+function freezerCaseTex() {
+  return ctex(256, 384, (g, w, h) => {
+    g.fillStyle = '#eef4f8'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#1565c0'; g.fillRect(0, 0, w, 40);
+    g.fillStyle = '#fff'; g.font = 'bold 26px sans-serif'; g.textAlign = 'center'; g.fillText('❄ FROZEN ❄', w / 2, 29);
+    g.fillStyle = '#bfe3f5'; g.fillRect(12, 48, w - 24, h - 70);
+    const cols = ['#e53935', '#fdd835', '#43a047', '#1e88e5', '#fb8c00', '#8e24aa', '#ffffff', '#f48fb1', '#6d4c41'];
+    for (let r = 0; r < 4; r++) {
+      const y0 = 56 + r * 76;
+      g.fillStyle = '#90a4ae'; g.fillRect(12, y0 + 64, w - 24, 6);
+      for (let x = 18; x < w - 30;) { const bw = 22 + Math.random() * 26, bh = 34 + Math.random() * 28; g.fillStyle = pick(cols); g.fillRect(x, y0 + 64 - bh, bw, bh); g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(x + 3, y0 + 64 - bh + 5, bw - 6, 5); x += bw + 4; }
+    }
+    g.fillStyle = 'rgba(255,255,255,.35)'; noise(g, w, h, ['rgba(255,255,255,.6)'], 600, 3);
+    g.fillStyle = '#cfd8dc'; for (let x = 0; x <= w; x += 64) g.fillRect(x - 3, 40, 6, h);
+  });
+}
+THEMES.freezer = {
+  bg: 0xdff2ff, fog: [0xdff2ff, 200, 720], hemi: 0.9, sun: 1.15, env: 0.85, vScale: 28, roadRough: 0.25, gRough: 0.3, sunCol: 0xeaf6ff, tiny: true,
+  road: () => ctex(256, 256, (g, w, h) => { // 巨大な床タイル（1枚がコースの幅くらい）
+    g.fillStyle = '#e9f1f6'; g.fillRect(0, 0, w, h);
+    noise(g, w, h, ['#dfe9f0', '#f4f9fc'], 900, 3);
+    g.fillStyle = '#c5d4de'; g.fillRect(0, 0, w, 5); g.fillRect(0, 0, 5, h);
+  }, true),
+  ground: () => ctex(128, 128, (g, w, h) => { g.fillStyle = '#f1f6f9'; g.fillRect(0, 0, w, h); noise(g, w, h, ['#e6eef3'], 300, 3); g.fillStyle = '#cdd9e1'; g.fillRect(0, 0, w, 3); g.fillRect(0, 0, 3, h); }, true), gScale: 28,
+  curb: ['#4fc3f7', '#ffffff'], chev: ['#e3f2fd', '#1565c0'],
+  decor(W, T) {
+    const pl = edge(T, 26, T.half + 13, [-1, 1], 3);
+    const cases = pl.filter((p, i) => i % 3 !== 2), gaps = pl.filter((p, i) => i % 3 === 2);
+    const ct = freezerCaseTex();
+    W.add(inst(new THREE.BoxGeometry(20, 36, 25), new THREE.MeshStandardMaterial({ map: ct, roughness: 0.2, metalness: 0.15, emissive: 0xffffff, emissiveMap: ct, emissiveIntensity: 0.15 }), cases.map(p => ({ x: p.x, y: 18, z: p.z, ry: p.rot }))));
+    W.add(inst(new THREE.BoxGeometry(1.2, 0.6, 24), new THREE.MeshBasicMaterial({ color: 0xffffff }), cases.map(p => ({ x: p.x - p.nx * 10.2, y: 35.2, z: p.z - p.nz * 10.2, ry: p.rot })), false));
+    // すき間には巨大なアイス・冷凍食品
+    for (const p of gaps) {
+      const g = new THREE.Group(), kind = Math.floor(Math.random() * 3);
+      if (kind === 0) { // アイスキャンディー
+        const col = pick([0xf06292, 0x81d4fa, 0xffe082, 0xa5d6a7]);
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(7, 14, 3), new THREE.MeshStandardMaterial({ color: col, roughness: 0.4 })); bar.position.y = 13; g.add(bar);
+        g.add(box(1.6, 7, 0.8, new THREE.MeshStandardMaterial({ color: 0xd7b98e }), 0, 3.5, 0));
+        g.rotation.z = R(0.2);
+      } else if (kind === 1) { // カップアイス
+        const c = new THREE.Mesh(new THREE.CylinderGeometry(6, 5, 8, 24), GM_MAT.cup); c.position.y = 4; g.add(c);
+        const cr = new THREE.Mesh(new THREE.SphereGeometry(5.8, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), pick(GM_MAT.cream)); cr.position.y = 8; cr.scale.y = 0.6; g.add(cr);
+      } else { // 冷凍ピザの箱
+        const pz = new THREE.Mesh(new THREE.BoxGeometry(14, 1.6, 14), textMat('🍕 PIZZA', 14, 14, '#c62828', '#ffeb3b')); pz.position.y = 0.8; g.add(pz);
+        const pz2 = pz.clone(); pz2.position.y = 2.4; pz2.rotation.y = 0.4; g.add(pz2);
+      }
+      const tag = new THREE.Mesh(new THREE.BoxGeometry(6, 3.2, 0.3), textMat('¥' + pick([98, 128, 198, 248, 398]), 6, 3.2, '#ffeb3b', '#c62828')); tag.position.set(0, 2, 5); g.add(tag);
+      g.position.set(p.x, 0, p.z); g.rotation.y = p.rot + R(0.4); shadowAll(g); W.add(g);
+    }
+  },
+  ambient(me, dt) { // 舞う冷気
+    if (Math.random() < 0.6) PN.emit(me.x + R(30), 1 + Math.random() * 12, me.z + R(30), R(0.6), 0.3, R(0.6), 2.5, 0.35, 0xffffff, 0.8, 0, 0, 0.2);
+  }
+};
+THEMES.veggie = {
+  bg: 0xfff1d6, fog: [0xfff1d6, 200, 720], hemi: 0.85, sun: 1.45, env: 0.6, vScale: 20, roadRough: 0.9, gRough: 0.7, sunCol: 0xfff0d0, tiny: true,
+  road: () => ctex(256, 256, (g, w, h) => { // 野菜の下にしく緑のマット（人工しば）
+    g.fillStyle = '#4caf50'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 5000; i++) { g.fillStyle = pick(['#43a047', '#66bb6a', '#388e3c', '#81c784']); const x = Math.random() * w, y = Math.random() * h; g.fillRect(x, y, 1.5, 4 + Math.random() * 4); }
+  }, true),
+  ground: () => ctex(256, 256, (g, w, h) => { // 巨大な木の床
+    for (let y = 0; y < h; y += 64) { g.fillStyle = (y / 64) % 2 ? '#d9b382' : '#e3c08f'; g.fillRect(0, y, w, 62); g.fillStyle = '#a77c4b'; g.fillRect(0, y + 62, w, 2); }
+    noise(g, w, h, ['rgba(150,100,50,.25)', 'rgba(255,230,190,.25)'], 800, 8);
+  }, true), gScale: 40,
+  curb: ['#8d6e63', '#efebe9'], chev: ['#fff8e1', '#e65100'],
+  decor(W, T) {
+    const pl = edge(T, 18, T.half + 9.5, [-1, 1], 3);
+    const wm = new THREE.MeshStandardMaterial({ map: woodTex(), roughness: 0.85 });
+    W.add(inst(new THREE.BoxGeometry(16, 10, 17), wm, pl.map(p => ({ x: p.x, y: 5, z: p.z, ry: p.rot }))));
+    const balls = [], carrots = [];
+    const kinds = [{ c: '#e53935', r: 2.8, n: 5 }, { c: '#7cb342', r: 4.2, n: 3 }, { c: '#d7b56d', r: 2.6, n: 5 }, { c: '#ff9800', r: 3, n: 4 }, { c: '#6a1b9a', r: 2.4, n: 5 }];
+    for (const p of pl) {
+      const k = pick(kinds);
+      if (Math.random() < 0.2) { for (let i = 0; i < 4; i++) carrots.push({ x: p.x + p.tx * (i - 1.5) * 3.6, y: 11.8, z: p.z + p.tz * (i - 1.5) * 3.6, ry: p.rot + Math.PI / 2 }); continue; }
+      for (let i = 0; i < k.n; i++) { const al = (i - (k.n - 1) / 2) * k.r * 1.9 * (6 / k.n) * 0.55; balls.push({ x: p.x + p.tx * al + R(1.5) * p.nx, y: 10 + k.r * 0.8, z: p.z + p.tz * al + R(1.5) * p.nz, sx: k.r, sy: k.r * 0.92, sz: k.r, c: k.c }); }
+    }
+    W.add(inst(new THREE.IcosahedronGeometry(1, 2), new THREE.MeshStandardMaterial({ roughness: 0.45 }), balls));
+    const cg = new THREE.ConeGeometry(1.4, 9, 10); cg.rotateZ(Math.PI / 2);
+    W.add(inst(cg, new THREE.MeshStandardMaterial({ color: 0xff7a1a, roughness: 0.6 }), carrots));
+    // バナナのアーチ（静かな区間に）
+    for (const f of [0.08, 0.42, 0.62]) {
+      const p = pointAtS(T, T.L * f), g = new THREE.Group();
+      g.position.set(p.x, 0, p.z); g.rotation.y = Math.atan2(p.tx, p.tz);
+      for (let k = 0; k < 3; k++) {
+        const ban = new THREE.Mesh(new THREE.TorusGeometry(T.half + 5 - k * 1.3, 1.9, 10, 36, Math.PI), IM.banana); ban.position.z = (k - 1) * 3.2; g.add(ban);
+      }
+      for (const sx of [-1, 1]) g.add(cyl(1.6, 2.5, IM.brown, sx * (T.half + 3.7), 0.6, 0));
+      shadowAll(g); W.add(g);
+    }
+    // 値札のPOP
+    const pops = ['🍊 みかん ¥398', '🍅 トマト ¥198', '🥬 キャベツ ¥158', '🥕 にんじん ¥98', '🍆 なす ¥128'];
+    edge(T, 120, T.half + 3, [1], 2).slice(0, 8).forEach((p, i) => {
+      const g = new THREE.Group();
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(9, 4, 0.3), textMat(pops[i % pops.length], 9, 4, '#ffeb3b', '#d84315')); sign.position.y = 7; g.add(sign);
+      g.add(cyl(0.2, 5, M.dark, 0, 2.5, 0));
+      g.position.set(p.x, 0, p.z); g.rotation.y = p.rot + Math.PI / 2 * -p.side; shadowAll(g); W.add(g);
+    });
+  }
+};
+
 const boxTex = keep(ctex(128, 128, (g, w, h) => {
   const gr = g.createLinearGradient(0, 0, w, h);
   gr.addColorStop(0, '#ff5252'); gr.addColorStop(0.33, '#ffd740'); gr.addColorStop(0.66, '#69f0ae'); gr.addColorStop(1, '#40c4ff');
@@ -1140,7 +1465,7 @@ const boxTex = keep(ctex(128, 128, (g, w, h) => {
 const boxMat = keep(new THREE.MeshStandardMaterial({ map: boxTex, transparent: true, opacity: 0.9, emissive: 0xffffff, emissiveMap: boxTex, emissiveIntensity: 0.35, roughness: 0.15, metalness: 0.1 }));
 const boxGeo = keep(new THREE.BoxGeometry(2.2, 2.2, 2.2));
 
-function buildWorld(T, theme, boxes) {
+function buildWorld(T, theme, boxes, gims, zones) {
   const W = new THREE.Group(), TH = THEMES[theme], b = bounds(T);
   scene.background = TH.sky ? TH.sky() : new THREE.Color(TH.bg);
   scene.fog = new THREE.Fog(TH.fog[0], TH.fog[1], TH.fog[2]);
@@ -1179,6 +1504,7 @@ function buildWorld(T, theme, boxes) {
   W.add(gate);
   TH.decor(W, T);
   chevrons(W, T, ...TH.chev);
+  const gimUps = buildGimmicks(W, T, gims || [], zones || []);
   const boxMeshes = boxes.map(([x, z]) => {
     const m = new THREE.Mesh(boxGeo, boxMat);
     m.position.set(x, 1.7, z); m.castShadow = HQ; W.add(m);
@@ -1186,7 +1512,7 @@ function buildWorld(T, theme, boxes) {
     return m;
   });
   scene.add(W);
-  return { W, boxMeshes, bounds: b };
+  return { W, boxMeshes, bounds: b, gimUps, ambient: TH.ambient };
 }
 let G_sunOff = [60, 140, 40];
 
@@ -1317,9 +1643,10 @@ socket.on('race', d => {
   show(null);
   showDemo(false);
   const T = prepTrack(d.pts, d.half);
-  const built = buildWorld(T, d.theme, d.boxes);
+  const built = buildWorld(T, d.theme, d.boxes, d.gims, d.zones);
   const G = game = {
     T, world: built.W, boxMeshes: built.boxMeshes, bounds: built.bounds, laps: d.laps, mapName: d.mapName,
+    gims: d.gims || [], gimUps: built.gimUps, ambient: built.ambient,
     startAt: Date.now() + d.countdown, karts: new Map(), objs: new Map(), me: null, my: null,
     camH: 0, lastSend: 0, lastCount: -1, goal: 0, ended: false, hudSig: '', miniT: 0, standT: 0,
     startChecked: false, prevLap: 1, prevRank: 0, boxVis: d.boxes.map(() => true)
@@ -1417,6 +1744,7 @@ socket.on('effect', d => {
   if (d.k === 'giant') { beep(200, 0.8, 'square', 0.05, 2.5); banner('⭐ 業務用カート！', '#ffd600'); }
   if (d.k === 'wax') beep(900, 0.4, 'sine', 0.05, 0.3);
   if (d.k === 'dark') beep(90, 0.6, 'square', 0.06, 0.5);
+  if (d.k === 'squash') { me.drift = null; banner('🫓 ぺちゃんこ！', '#ffffff'); beep(300, 0.5, 'square', 0.07, 0.2); }
 });
 socket.on('msg', d => { addMsg(d.t, d.s ? 'me' : ''); if (d.t.includes('ガード')) beep(780, 0.15, 'triangle', 0.08); });
 socket.on('goal', d => {
@@ -1445,7 +1773,7 @@ socket.on('results', d => {
   const btn = (txt, cls, fn) => { const b = document.createElement('button'); b.textContent = txt; b.className = cls; b.onclick = fn; bb.appendChild(b); };
   if (d.solo) {
     btn('もう一回', 'red', () => socket.emit('start'));
-    btn('次のマップ', 'yellow', () => { socket.emit('map', { idx: ((roomInfo ? roomInfo.map : 0) + 1) % 3 }); socket.emit('start'); });
+    btn('次のマップ', 'yellow', () => { socket.emit('map', { idx: ((roomInfo ? roomInfo.map : 0) + 1) % MAP_INFO.length }); socket.emit('start'); });
     btn('タイトルへ', '', () => { socket.emit('leave'); cleanupGame(); roomInfo = null; show('title'); });
   } else {
     btn('ロビーへ', 'red', () => { cleanupGame(); renderLobby(); show('lobby'); });
@@ -1752,6 +2080,16 @@ function updateGame(dt, now, tnow) {
         if (d > 0.01 && d < md) { const o = (md - d) / d; me.x += dx * o * 0.6; me.z += dz * o * 0.6; me.v *= 0.98; }
       }
       const nr = clampWall(me, T, dt);
+      const gev = gimmickPhysics(me, T, G.gims, now - G.startAt, nr);
+      if (gev === 'spin' && now >= (me.immune || 0) && now >= (me.st.giant || 0)) { // 転がるオレンジ
+        me.st.spin = now + 1200; me.immune = now + 2200; me.drift = null;
+        beep(150, 0.35, 'sawtooth', 0.07, 0.4); addMsg('🍊 オレンジにひかれた！', 'me');
+      } else if (gev === 'wax' && now >= (me.mistCd || 0) && now >= (me.st.giant || 0)) { // ミスト
+        me.mistCd = now + 2000; me.st.wax = now + 900; me.drift = null; beep(900, 0.3, 'sine', 0.05, 0.4);
+      } else if (gev === 'bonk' && now >= (me.bonkCd || 0)) { // 扉・柱にごつん
+        me.bonkCd = now + 500; me.shakeUntil = now + 250; beep(110, 0.18, 'square', 0.07, 0.6);
+        const k = G.karts.get(socket.id); if (k) { const p = kartPt(k, 0, 1.5, 1.6); FX.puff(p[0], p[1], p[2], [0xffffff, 0xe0f7fa], 10, 1); }
+      }
       let dd = nr.s - me.lastS;
       if (dd < -T.L / 2) dd += T.L; else if (dd > T.L / 2) dd -= T.L;
       me.total += dd; me.lastS = nr.s; me.maxT = Math.max(me.maxT, me.total);
@@ -1769,7 +2107,8 @@ function updateGame(dt, now, tnow) {
     }
     if (tnow - G.lastSend > 50) {
       G.lastSend = tnow;
-      const cf = (me.drift ? 128 | (me.drift.lv << 8) | (me.drift.dir > 0 ? 1024 : 0) : 0) | (now < (me.st.mt || 0) || now < (me.st.boost || 0) ? 4 : 0) | (me.rescue ? 2048 : 0);
+      const cf = (me.drift ? 128 | (me.drift.lv << 8) | (me.drift.dir > 0 ? 1024 : 0) : 0) | (now < (me.st.mt || 0) || now < (me.st.boost || 0) ? 4 : 0) | (me.rescue ? 2048 : 0) |
+        (now < (me.st.spin || 0) ? 1 : 0) | (now < (me.st.wax || 0) ? 16 : 0);
       socket.emit('state', { x: +me.x.toFixed(2), z: +me.z.toFixed(2), h: +me.h.toFixed(3), m: +me.mh.toFixed(3), v: +me.v.toFixed(1), cf });
     }
   }
@@ -1781,7 +2120,7 @@ function updateGame(dt, now, tnow) {
       k.disp.x = me.x; k.disp.z = me.z; k.disp.h = me.h; k.disp.m = me.mh; k.v = me.v;
       f = (now < (me.st.spin || 0) ? 1 : 0) | (now < (me.st.giant || 0) ? 2 : 0) | (now < (me.st.boost || 0) || now < (me.st.mt || 0) ? 4 : 0) |
         (now < (me.st.stop || 0) ? 8 : 0) | (now < (me.st.wax || 0) ? 16 : 0) | (now < (me.st.crash || 0) ? 32 : 0) |
-        (me.drift ? 128 | (me.drift.lv << 8) | (me.drift.dir > 0 ? 1024 : 0) : 0) | (me.rescue ? 2048 : 0);
+        (me.drift ? 128 | (me.drift.lv << 8) | (me.drift.dir > 0 ? 1024 : 0) : 0) | (me.rescue ? 2048 : 0) | (now < (me.st.squash || 0) ? 4096 : 0);
     } else {
       const age = Math.min(0.15, (tnow - k.srvAt) / 1000), t = k.tgt;
       const ex = t.x + Math.sin(t.m) * t.v * age, ez = t.z + Math.cos(t.m) * t.v * age;
@@ -1799,6 +2138,7 @@ function updateGame(dt, now, tnow) {
     if (rise & 128) k.hopT = 1;
     if ((rise | fall) & 2048) FX.puff(k.disp.x, 1, k.disp.z, [0xffffff, 0xe0e0e0], 20, 2);
     if (rise & 2) { FX.ring(k.disp.x, k.disp.z, 0xffd600); FX.puff(k.disp.x, 1, k.disp.z, [0xfff59d, 0xffffff], 20, 2.5); }
+    if (rise & 4096) { FX.puff(k.disp.x, 0.5, k.disp.z, [0xffffff, 0xdddddd], 24, 2.2); FX.ring(k.disp.x, k.disp.z, 0xffffff); }
     k.prevF = f;
     k.g.position.set(k.disp.x, 0, k.disp.z);
     k.g.rotation.y = k.disp.m;                       // 進む向き
@@ -1814,7 +2154,9 @@ function updateGame(dt, now, tnow) {
     const ts = f & 2 ? 2 : 1;
     k.scale = ts;
     k.sc += (ts - k.sc) * Math.min(1, dt * 6);
-    k.inner.scale.setScalar(k.sc);
+    const flatT = f & 4096 ? 1 : 0; // ぺちゃんこ
+    k.flat = (k.flat || 0) + (flatT - (k.flat || 0)) * Math.min(1, dt * (flatT ? 18 : 3));
+    k.inner.scale.set(k.sc * (1 + 0.35 * k.flat), k.sc * (1 - 0.72 * k.flat), k.sc * (1 + 0.35 * k.flat));
     // 持ち上げ・ジャンプ・かたむき
     const liftT = isMe ? me.lift : (f & 2048 ? 2.6 : 0);
     k.lift += (liftT - k.lift) * (isMe ? 1 : Math.min(1, dt * 5));
@@ -1881,6 +2223,9 @@ function updateGame(dt, now, tnow) {
     }
     if (m.type === 'wax' && Math.random() < 0.15) PA.emit(m.disp.x + R(3.5), 0.15, m.disp.z + R(3.5), 0, 0.3, 0, 0.5, 0.5, 0xffffff, 0.9);
   }
+  const gt = now - G.startAt;
+  for (const u of G.gimUps) u(gt, tnow, dt);
+  if (G.ambient && me) G.ambient(me, dt);
   for (const b of G.boxMeshes) { b.rotation.y += dt * 1.2; b.rotation.x += dt * 0.7; b.position.y = 1.7 + Math.sin(tnow / 400 + b.position.x) * 0.25; }
   boxMat.emissiveIntensity = 0.3 + Math.sin(tnow / 200) * 0.12;
   IM.wax.opacity = 0.5 + Math.sin(tnow / 300) * 0.1;
@@ -1892,7 +2237,7 @@ function updateGame(dt, now, tnow) {
     let cx = me.x - Math.sin(dir) * 8.5 * sc, cz = me.z - Math.cos(dir) * 8.5 * sc;
     const nr = nearest(T, cx, cz, me.seg, 12), lim = T.half + 0.5;
     if (Math.abs(nr.lat) > lim) { const over = nr.lat - Math.sign(nr.lat) * lim; cx -= -nr.tz * over; cz -= nr.tx * over; }
-    const shake = now < (me.st.spin || 0) || now < (me.st.crash || 0) ? 0.15 : 0;
+    const shake = now < (me.st.spin || 0) || now < (me.st.crash || 0) || now < (me.shakeUntil || 0) ? 0.15 : 0;
     camera.position.set(cx + R(shake), 4.2 * sc + me.lift * 0.6 + R(shake), cz + R(shake));
     camera.lookAt(me.x + Math.sin(dir) * 5, 1.6 * sc + me.lift * 0.5, me.z + Math.cos(dir) * 5);
     const fov = now < (me.st.boost || 0) || now < (me.st.mt || 0) ? 84 : 72 + Math.min(4, Math.max(0, me.v - 30) * 0.4);
