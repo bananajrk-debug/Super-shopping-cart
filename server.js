@@ -35,6 +35,27 @@ const MAPS = [
     name: '巨大倉庫', theme: 'warehouse', desc: '段ボールだらけの薄暗い倉庫。急カーブ多め',
     ctrl: [[0, 0], [120, -20], [200, 20], [210, 100], [150, 140], [80, 120], [30, 160], [40, 240], [120, 260],
       [200, 240], [260, 280], [250, 360], [160, 400], [40, 390], [-60, 340], [-100, 250], [-80, 160], [-110, 80], [-70, 20]]
+  },
+  // ---- ここから小人サイズのマップ（カートはそのまま、まわりの物が巨大） ----
+  {
+    name: '冷凍食品コーナー', theme: 'freezer', desc: '小人サイズ！ 交互に開く冷凍ケースの扉とアイスバーン',
+    ctrl: [[0, 0], [160, 0], [240, 40], [260, 120], [260, 330], [220, 400], [140, 420], [90, 370], [100, 290], [40, 240],
+      [-40, 260], [-110, 300], [-170, 260], [-180, 160], [-150, 60], [-80, 10]],
+    boxCtrl: [1, 5, 13], // アイテムボックスはギミックのない区間に置く
+    zones: [
+      { kind: 'doors', from: 3, to: 4, n: 4, sign: '❄ 冷凍ケース 開閉注意' },
+      { kind: 'ice', from: 7, to: 11, n: 5, sign: '⛸ アイスバーン すべります' }
+    ]
+  },
+  {
+    name: '青果売り場', theme: 'veggie', desc: '小人サイズ！ 転がる巨大オレンジとブロッコリーの森',
+    ctrl: [[0, 0], [200, 0], [270, 50], [280, 140], [220, 190], [130, 180], [50, 210], [20, 290], [40, 360], [260, 360],
+      [330, 400], [330, 470], [250, 510], [100, 505], [-40, 480], [-110, 400], [-110, 140], [-80, 40]].map(([x, z]) => [x * 0.8, z * 0.8]),
+    boxCtrl: [3, 7, 12],
+    zones: [
+      { kind: 'oranges', from: 8, to: 9, n: 5, sign: '🍊 オレンジが転がってきます' },
+      { kind: 'forest', from: 15, to: 16, n: 5, sign: '🥦 ブロッコリーの森' }
+    ]
   }
 ];
 
@@ -43,7 +64,7 @@ const COLORS = ['#e53935', '#1e88e5', '#43a047', '#fdd835', '#8e24aa', '#fb8c00'
 const CPU_NAMES = ['特売ハンター', 'カゴ職人', 'レジ打ち名人', '試食マニア', '半額シール', 'エコバッグ',
   'ポイント5倍', '閉店ガラガラ', 'お一人様1点', '冷凍食品', 'カートの鬼', '買い忘れ'];
 const GUARD = new Set(['banana', 'tuna', 'egg']); // 後ろにつけてガードできるアイテム
-const EFF = { spin: 1300, egg: 800, wax: 1600, crash: 700, stop: 2500, dark: 3000, flour: 3500, boost: 1500, giant: 6000 };
+const EFF = { spin: 1300, egg: 800, wax: 1600, crash: 700, stop: 2500, dark: 3000, flour: 3500, boost: 1500, giant: 6000, squash: 3000 };
 
 // =====================================================
 //  コース計算・カートの動き（index.html と同じ処理）
@@ -120,11 +141,13 @@ function stepKart(k, inp, dt, now) {
   else if (now < st.mt) { maxV *= st.mtP || 1.12; thr = 1; accel = 34; } // ミニターボ（コーラより弱い）
   if (now < st.giant) maxV *= 1.15;
   if (now < st.dark) maxV *= 0.7;
+  if (now < st.squash) { maxV *= 0.55; accel *= 0.6; } // ぺちゃんこ
   const stun = now < st.spin || now < st.stop;
   if (stun) { thr = 0; steer = 0; k.v *= Math.pow(0.12, dt); }
   if (now < st.crash || now < st.stall) { thr = 0; k.v *= Math.pow(0.02, dt); }
   const waxed = now < st.wax;
   if (waxed) { steer = Math.sin(now / 170) * 0.7; grip = 0.12; }
+  else if (k.ice) grip = 0.3; // アイスバーン
   // ドリフト（Kを押しながら曲がる → 離すとミニターボ）
   if (k.drift) {
     if (!inp.drift || stun || waxed || k.v < 12 || now < st.crash) {
@@ -154,13 +177,13 @@ function stepKart(k, inp, dt, now) {
     // 進む道すじが円をえがく（回転の中心はカートから離れたところ）
     // 内側に切る(右ドリフトならD)ほど小回り、外側に切る(A)ほど大回り
     const d = k.drift, s = Math.max(-1, Math.min(1, steer * d.dir));
-    const f = s >= 0 ? 0.85 + 0.65 * s : 0.85 + 0.65 * s * 0.95; // D:1.5  なし:0.85  A:0.23
+    const f = s >= 0 ? 0.85 + 0.45 * s : 0.85 + 0.65 * s * 0.95; // 内側:1.3  なし:0.85  外側:0.23
     k.mh -= d.dir * f * tr * sf * dt;
     // 車体は進む向きより少し内側を向く（後ろが外にすべる）
     const target = -d.dir * (0.3 + 0.12 * s);
     k.da += (target - k.da) * Math.min(1, dt * 6);
     k.h = k.mh + k.da;
-    d.c += dt * (1 + 0.6 * Math.max(0, s));
+    d.c += dt * (1 + 0.6 * Math.max(0, s)) * (k.ice ? 1.4 : 1); // 氷の上はためやすい
     d.lv = d.c > 2.7 ? 3 : d.c > 1.7 ? 2 : d.c > 0.8 ? 1 : 0;
   } else {
     k.h -= steer * tr * sf * dt * (k.v < 0 ? -1 : 1);
@@ -193,6 +216,91 @@ function updateProgress(r, T, nr) {
 }
 
 // =====================================================
+//  ギミック（server.js と index.html で同じ処理）
+//  どのギミックも「どこか1か所は必ず通れる」ようにしてある
+// =====================================================
+const wrapS = (T, d) => d > T.L / 2 ? d - T.L : d < -T.L / 2 ? d + T.L : d;
+const cyc = (t, P, ph) => ((((t / P) + ph) % 1) + 1) % 1;
+// 冷凍ケースの扉：[左の閉まり具合, 右の閉まり具合]（0=開いている 1=閉まっている）。左右が同時に閉まることはない
+function doorState(g, t) {
+  const u = cyc(t, g.period, g.ph);
+  const ramp = (a, b, c, d) => u < a ? 0 : u < b ? (u - a) / (b - a) : u < c ? 1 : u < d ? 1 - (u - c) / (d - c) : 0;
+  return [ramp(0, 0.1, 0.4, 0.5), ramp(0.5, 0.6, 0.9, 1.0)];
+}
+// 転がるオレンジ：コースを左右に行ったり来たり（オレンジより道のほうが広いので、すき間が必ずある）
+function orangeLat(g, t, half) { return Math.sin(cyc(t, g.period, g.ph) * Math.PI * 2) * (half - g.r - 0.5); }
+// ミスト：左だけ → 止まる → 右だけ → 止まる（-1=左 1=右 0=止まっている）
+function mistSide(g, t) { const u = cyc(t, g.period, g.ph); return u < 0.4 ? -1 : u < 0.5 ? 0 : u < 0.9 ? 1 : 0; }
+function gimmickPhysics(k, T, gims, t, nr) {
+  let ev = null;
+  k.ice = false;
+  if (!gims || !gims.length) return ev;
+  const rad = 1.6 * (k.scale || 1);
+  for (const g of gims) {
+    if (g.type === 'ice') { const a = wrapS(T, nr.s - g.s0); if (a >= 0 && a <= g.len) k.ice = true; continue; }
+    const ds = wrapS(T, nr.s - g.s);
+    if (Math.abs(ds) > 25) continue;
+    if (g.type === 'door') {
+      const [cl, cr] = doorState(g, t), th = 1.2 + rad;
+      const hit = (cl > 0.55 && nr.lat < rad * 0.6) || (cr > 0.55 && nr.lat > -rad * 0.6);
+      if (hit && Math.abs(ds) < th) {
+        const side = ds < 0 ? -1 : 1, p = pointAtS(T, g.s + side * th);
+        k.x = p.x - p.tz * nr.lat; k.z = p.z + p.tx * nr.lat;
+        const along = (Math.sin(k.mh) * p.tx + Math.cos(k.mh) * p.tz) * k.v;
+        if (along * -side > 0) { k.v *= 0.2; ev = ev || 'bonk'; }
+      }
+    } else if (g.type === 'pillar' || g.type === 'orange') {
+      const lat = g.type === 'orange' ? orangeLat(g, t, T.half) : g.lat;
+      const cx = g.bx - g.btz * lat, cz = g.bz + g.btx * lat;
+      const dx = k.x - cx, dz = k.z - cz, d = Math.hypot(dx, dz), md = g.r + rad;
+      if (d < md && d > 0.001) {
+        k.x = cx + dx / d * md; k.z = cz + dz / d * md;
+        const into = -(Math.sin(k.mh) * dx + Math.cos(k.mh) * dz) / d * Math.sign(k.v || 1);
+        if (g.type === 'orange') ev = 'spin';
+        else if (into > 0.2) { k.v *= 0.55; ev = ev || 'bonk'; }
+      }
+    } else if (g.type === 'mist') {
+      const sd = mistSide(g, t);
+      if (sd && Math.abs(ds) < g.len / 2 && nr.lat * sd > 0) ev = ev || 'wax';
+    }
+  }
+  return ev;
+}
+
+function buildGimmicks(def, T) {
+  const gims = [], zones = [];
+  const sOf = i => nearest(T, def.ctrl[i][0], def.ctrl[i][1], null).s;
+  const base = (s, extra) => {
+    s = ((s % T.L) + T.L) % T.L;
+    const p = pointAtS(T, s);
+    return Object.assign({ s, bx: +p.x.toFixed(3), bz: +p.z.toFixed(3), btx: +p.tx.toFixed(5), btz: +p.tz.toFixed(5) }, extra);
+  };
+  for (const z of def.zones || []) {
+    const s0 = sOf(z.from) + 10;
+    let s1 = sOf(z.to) - 10;
+    if (s1 < s0) s1 += T.L;
+    const len = s1 - s0, at = f => s0 + len * f;
+    zones.push({ s0, s1, kind: z.kind, sign: z.sign });
+    if (z.kind === 'doors') for (let k = 0; k < z.n; k++) gims.push(base(at((k + 0.5) / z.n), { type: 'door', period: 4000, ph: (k % 2) * 0.5 + k * 0.08 }));
+    if (z.kind === 'ice') {
+      gims.push({ type: 'ice', s0: ((s0 % T.L) + T.L) % T.L, len });
+      for (let k = 0; k < z.n; k++) gims.push(base(at((k + 0.5) / z.n), { type: 'pillar', deco: 'cup', lat: (k % 2 ? 1 : -1) * 0.4 * T.half, r: 4 }));
+    }
+    if (z.kind === 'oranges') for (let k = 0; k < z.n; k++) gims.push(base(at((k + 0.5) / z.n), { type: 'orange', r: 4, period: 3400 + (k % 2) * 500, ph: k * 0.37 }));
+    if (z.kind === 'forest') {
+      // 真ん中に1本（左右に分かれる）→ 両はしに2本（真ん中を通る）をくり返す。どこかは必ず広くあいている
+      for (let k = 0; k < z.n; k++) {
+        const s = at(0.04 + k * 0.15);
+        if (k % 2 === 0) gims.push(base(s, { type: 'pillar', deco: 'broccoli', lat: 0, r: 3.2 }));
+        else for (const sg of [-1, 1]) gims.push(base(s, { type: 'pillar', deco: 'broccoli', lat: sg * 0.75 * T.half, r: 2.4 }));
+      }
+      gims.push(base(at(0.86), { type: 'mist', len: 32, period: 6000, ph: 0 }));
+    }
+  }
+  return { gims, zones };
+}
+
+// =====================================================
 //  ルーム
 // =====================================================
 const rooms = new Map();
@@ -220,8 +328,9 @@ function newAI() {
 function startRace(room) {
   const def = MAPS[room.map];
   const T = prepTrack(buildPts(def.ctrl), HALF_W);
+  const GM = buildGimmicks(def, T);
   const R = {
-    code: room.code, T, racers: [], objs: [], boxes: [], events: [], oid: 0,
+    code: room.code, T, gims: GM.gims, zones: GM.zones, gStats: {}, racers: [], objs: [], boxes: [], events: [], oid: 0,
     startAt: Date.now() + 5000, finishCount: 0, firstHumanAt: 0, endAt: 0, saleUntil: 0, teidenUntil: 0
   };
   const humans = [...room.humans.entries()];
@@ -249,13 +358,15 @@ function startRace(room) {
     if (last.cpu && Math.random() < 0.4) { last.st.mt = R.startAt + 900 + Math.random() * 600; last.st.mtP = 1.2; } // CPUのスタートダッシュ
   });
   // アイテムボックス（3か所×5個）
-  [0.12, 0.45, 0.76].forEach(f => {
-    const p = pointAtS(T, T.L * f);
+  const boxS = def.boxCtrl ? def.boxCtrl.map(i => nearest(T, def.ctrl[i][0], def.ctrl[i][1], null).s + 6) : [0.12, 0.45, 0.76].map(f => T.L * f);
+  boxS.forEach(bs => {
+    const p = pointAtS(T, bs);
     [-0.6, -0.3, 0, 0.3, 0.6].forEach(l => R.boxes.push({ x: p.x - p.tz * l * T.half, z: p.z + p.tx * l * T.half, active: true, respawn: 0 }));
   });
   room.race = R;
   io.to(room.code).emit('race', {
     pts: T.pts, half: T.half, theme: def.theme, mapName: def.name, laps: LAPS, countdown: R.startAt - Date.now(),
+    gims: R.gims, zones: R.zones,
     boxes: R.boxes.map(b => [b.x, b.z]),
     racers: R.racers.map(r => ({ id: r.id, name: r.name, color: r.color, cpu: r.cpu, x: r.x, z: r.z, h: r.h, seg: r.seg }))
   });
@@ -358,6 +469,16 @@ function hitRacer(R, v, kind, src) {
   return true;
 }
 
+// 業務用カートでぺちゃんこにする（ガードできない）
+function crush(R, by, v) {
+  const now = Date.now();
+  if (now < v.invUntil || now < v.immuneUntil) return;
+  v.att = null;
+  giveEffect(R, v, 'squash');
+  v.immuneUntil = now + EFF.squash + 500;
+  msgTo(v, `🫓 ${by.name} にぺちゃんこにされた！`);
+  msgTo(by, `🫓 ${v.name} をぺちゃんこにした！`);
+}
 function spawnProj(R, r, type, back) {
   const dir = back ? r.h + Math.PI : r.h, sp = type === 'tuna' ? 72 : 66, off = 3.6 * r.scale;
   R.objs.push({
@@ -453,9 +574,11 @@ function attachItem(R, r) {
 function aiStep(r, R, now, dt) {
   const T = R.T, ai = r.ai;
   if (now > ai.laneT) { ai.lane = (Math.random() * 2 - 1) * 0.5; ai.laneT = now + 1500 + Math.random() * 3000; }
-  const look = 6 + Math.floor(Math.abs(r.v) / 7);
+  const lane = aiGimmickLane(r, R, now - R.startAt);
+  const useLane = lane == null ? ai.lane : lane;
+  const look = lane == null ? 6 + Math.floor(Math.abs(r.v) / 7) : 3 + Math.floor(Math.abs(r.v) / 10); // ギミックの近くでは近くを見る
   const j = (r.seg + look) % T.N, p = T.pts[j], tn = T.tan[j];
-  const tx = p[0] - tn[1] * ai.lane * T.half, tz = p[1] + tn[0] * ai.lane * T.half;
+  const tx = p[0] - tn[1] * useLane * T.half, tz = p[1] + tn[0] * useLane * T.half;
   const want = Math.atan2(tx - r.x, tz - r.z);
   let steer = Math.max(-1, Math.min(1, -angDiff(want, r.h) * 2.5));
   if (now < r.st.flour) steer += Math.sin(now / 140 + ai.seed) * 0.7;
@@ -476,6 +599,12 @@ function aiStep(r, R, now, dt) {
   else { if (ai.curve > 0.8 && Math.random() < 0.45) { r.st.mt = now + 450 + Math.min(700, ai.curve * 250); r.st.mtP = 1.1; } ai.curve = 0; }
   stepKart(r, { throttle: thr, steer }, dt, now);
   const nr = clampWall(r, T, dt);
+  r.lastLat = nr.lat;
+  const ev = gimmickPhysics(r, T, R.gims, now - R.startAt, nr);
+  if (ev && ev !== r.lastEv) R.gStats[ev] = (R.gStats[ev] || 0) + 1;
+  r.lastEv = ev;
+  if (ev === 'spin') hitRacer(R, r, 'spin', null);
+  else if (ev === 'wax' && now > (r.mistCd || 0)) { r.mistCd = now + 2000; if (now >= r.invUntil) giveEffect(R, r, 'wax', 900); }
   updateProgress(r, T, nr);
   // 引っかかり対策
   const stunned = now < (r.st.spin || 0) || now < (r.st.stop || 0) || now < (r.st.crash || 0);
@@ -489,6 +618,50 @@ function aiStep(r, R, now, dt) {
     }
   } else ai.stuck = 0;
   aiItems(r, R, now);
+}
+// CPUがギミックをよける：すぐ先のギミックを見て、着くころに通れる側をねらう
+function aiGimmickLane(r, R, t) {
+  const T = R.T;
+  let best = null, bd = 70;
+  for (const g of R.gims) {
+    if (g.type === 'ice') continue;
+    const ds = wrapS(T, g.s - r.lastS);
+    // 横を通りすぎるまでは同じものをよける（ただし自分のレーンにない柱は、横に並んだらもう次を見る）
+    const back = g.r ? (Math.abs((r.lastLat || 0) - g.lat) < g.r + 4 ? g.r + 2.5 : 0) : 2;
+    if (ds > -back && ds < bd) { bd = ds; best = g; }
+  }
+  if (!best) return null;
+  const ta = t + Math.max(0, bd) / Math.max(12, r.v) * 1000;
+  if (best.type === 'door') {
+    const [cl, cr] = doorState(best, ta);
+    if (cl > 0.15) return 0.5;
+    if (cr > 0.15) return -0.5;
+    const [cl2, cr2] = doorState(best, ta + 400); // もうすぐ閉まる側もさける
+    return cl2 > 0 ? 0.5 : cr2 > 0 ? -0.5 : null;
+  }
+  if (best.type === 'orange') { // 前後の時間もふくめて、オレンジから一番はなれるレーン
+    let bl = 0, bm = -1;
+    for (const ln of [-0.62, -0.31, 0, 0.31, 0.62]) {
+      let m = 1e9;
+      for (const dt of [-350, 0, 350]) m = Math.min(m, Math.abs(ln * T.half - orangeLat(best, ta + dt, T.half)));
+      if (m > bm) { bm = m; bl = ln; }
+    }
+    return bl;
+  }
+  if (best.type === 'pillar') {
+    if (Math.abs(best.lat) > 0.6 * T.half) return 0;                    // 両はしに柱 → 真ん中
+    if (Math.abs(best.lat) < 0.2 * T.half) return (r.ai.lane >= 0 ? 1 : -1) * 0.55; // 真ん中に柱 → 今いる側
+    return best.lat > 0 ? -0.55 : 0.55;
+  }
+  if (best.type === 'mist') { // 通りぬける間、ぬれる時間が短い側をえらぶ
+    const v = Math.max(12, r.v), cur = Math.sign(r.lastLat || 0);
+    if (bd < best.len / 2 && cur && mistSide(best, t) !== cur && mistSide(best, t + 300) !== cur) return cur * 0.55; // 中にいてぬれていないなら今の側
+    const t0 = t + Math.max(0, bd - best.len / 2) / v * 1000, t1 = t + (bd + best.len / 2) / v * 1000;
+    let wl = 0, wr = 0;
+    for (let i = 0; i <= 6; i++) { const sd = mistSide(best, t0 + (t1 - t0) * i / 6); if (sd < 0) wl++; else if (sd > 0) wr++; }
+    return wl === wr ? null : wl < wr ? -0.55 : 0.55;
+  }
+  return null;
 }
 function aiItems(r, R, now) {
   const ai = r.ai;
@@ -579,7 +752,7 @@ function updateObjs(R, now, dt) {
 function flags(r, now) {
   const s = r.st;
   return (now < s.spin ? 1 : 0) | (now < s.giant ? 2 : 0) | (now < s.boost || now < s.mt ? 4 : 0) | (now < s.stop ? 8 : 0) |
-    (now < s.wax ? 16 : 0) | (now < s.crash ? 32 : 0) | (now < s.dark ? 64 : 0) | (r.cpu ? 0 : (r.cf || 0));
+    (now < s.wax ? 16 : 0) | (now < s.crash ? 32 : 0) | (now < s.dark ? 64 : 0) | (now < s.squash ? 4096 : 0) | (r.cpu ? 0 : (r.cf || 0));
 }
 
 function tickRace(room) {
@@ -611,8 +784,8 @@ function tickRace(room) {
         const o = (md - d) / d;
         const aw = a.cpu ? (b.cpu ? 0.5 : 1) : 0, bw = b.cpu ? (a.cpu ? 0.5 : 1) : 0;
         a.x -= dx * o * aw; a.z -= dz * o * aw; b.x += dx * o * bw; b.z += dz * o * bw;
-        if (a.scale > 1 && b.scale === 1) hitRacer(R, b, 'spin', null);
-        if (b.scale > 1 && a.scale === 1) hitRacer(R, a, 'spin', null);
+        if (a.scale > 1 && b.scale === 1) crush(R, a, b);
+        if (b.scale > 1 && a.scale === 1) crush(R, b, a);
       }
     }
     updateObjs(R, now, dt);
@@ -730,7 +903,7 @@ io.on('connection', socket => {
     if (!r || ![d.x, d.z, d.h, d.v].every(Number.isFinite)) return;
     r.x = d.x; r.z = d.z; r.h = d.h; r.v = d.v;
     r.mh = Number.isFinite(d.m) ? d.m : d.h; // 進んでいる向き（ドリフト中は車体の向きとちがう）
-    r.cf = (d.cf | 0) & (4 | 128 | 256 | 512 | 1024 | 2048); // ドリフト・ブースト・店員の表示用
+    r.cf = (d.cf | 0) & (1 | 4 | 16 | 128 | 256 | 512 | 1024 | 2048); // スピン・ドリフト・ブースト・店員の表示用
     const nr = nearest(R.T, r.x, r.z, r.seg, 30);
     r.seg = nr.i;
     updateProgress(r, R.T, nr);
