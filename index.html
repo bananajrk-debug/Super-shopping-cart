@@ -349,10 +349,10 @@ function angDiff(a, b) {
 }
 function stepKart(k, inp, dt, now) {
   const st = k.st;
-  let maxV = 40 * (k.skill || 1), accel = 24, grip = 1, turnMul = 1;
+  let maxV = 40 * (k.skill || 1), accel = 24, grip = 1;
   let thr = inp.throttle, steer = inp.steer;
   if (now < st.boost) { maxV *= 1.5; thr = 1; accel = 70; }
-  else if (now < st.mt) { maxV *= 1.32; thr = 1; accel = 60; }
+  else if (now < st.mt) { maxV *= st.mtP || 1.12; thr = 1; accel = 34; } // ミニターボ（コーラより弱い）
   if (now < st.giant) maxV *= 1.15;
   if (now < st.dark) maxV *= 0.7;
   const stun = now < st.spin || now < st.stop;
@@ -364,29 +364,47 @@ function stepKart(k, inp, dt, now) {
   if (k.drift) {
     if (!inp.drift || stun || waxed || k.v < 12 || now < st.crash) {
       const lv = k.drift.lv;
-      if (lv > 0 && !stun && !waxed) { st.mt = now + [0, 600, 1100, 1600][lv]; k.mtFire = lv; }
+      if (lv > 0 && !stun && !waxed) {
+        st.mt = now + [0, 550, 900, 1250][lv];
+        st.mtP = [1, 1.08, 1.12, 1.16][lv];
+        k.mtFire = lv;
+      }
       k.drift = null;
-    } else {
-      const s = steer * k.drift.dir;
-      steer = k.drift.dir * (0.72 + 0.48 * s);
-      turnMul = 1.18; grip = 0.45; maxV *= 0.97;
-      k.drift.c += dt * (1 + 0.6 * Math.max(0, s));
-      k.drift.lv = k.drift.c > 2.7 ? 3 : k.drift.c > 1.7 ? 2 : k.drift.c > 0.8 ? 1 : 0;
     }
   } else if (inp.drift && Math.abs(steer) > 0.1 && k.v > 18 && !stun && !waxed) {
     k.drift = { dir: Math.sign(steer), c: 0, lv: 0 };
     k.hop = 1;
   }
+  if (k.drift) maxV *= 0.97;
   if (thr > 0) k.v += accel * thr * dt * (k.v < 0 ? 2 : 1);
   else if (thr < 0) { if (k.v > 0) k.v -= 50 * dt * -thr; else k.v -= 16 * dt * -thr; }
   else k.v -= Math.sign(k.v) * Math.min(Math.abs(k.v), 9 * dt);
   if (k.v > maxV) k.v = Math.max(maxV, k.v - 35 * dt);
   if (k.v < -14) k.v = -14;
-  const sf = Math.min(1, Math.abs(k.v) / 10);
-  const tr = 2.4 * (1 - 0.3 * Math.min(1, Math.abs(k.v) / 45)) * turnMul;
-  k.h -= steer * tr * sf * dt * (k.v < 0 ? -1 : 1);
   if (k.mh == null) k.mh = k.h;
-  k.mh += angDiff(k.h, k.mh) * Math.min(1, dt * grip * 10);
+  if (k.da == null) k.da = 0;
+  const sf = Math.min(1, Math.abs(k.v) / 10);
+  const tr = 2.4 * (1 - 0.3 * Math.min(1, Math.abs(k.v) / 45));
+  if (k.drift) {
+    // 進む道すじが円をえがく（回転の中心はカートから離れたところ）
+    // 内側に切る(右ドリフトならD)ほど小回り、外側に切る(A)ほど大回り
+    const d = k.drift, s = Math.max(-1, Math.min(1, steer * d.dir));
+    const f = s >= 0 ? 0.85 + 0.65 * s : 0.85 + 0.65 * s * 0.95; // D:1.5  なし:0.85  A:0.23
+    k.mh -= d.dir * f * tr * sf * dt;
+    // 車体は進む向きより少し内側を向く（後ろが外にすべる）
+    const target = -d.dir * (0.3 + 0.12 * s);
+    k.da += (target - k.da) * Math.min(1, dt * 6);
+    k.h = k.mh + k.da;
+    d.c += dt * (1 + 0.6 * Math.max(0, s));
+    d.lv = d.c > 2.7 ? 3 : d.c > 1.7 ? 2 : d.c > 0.8 ? 1 : 0;
+  } else {
+    k.h -= steer * tr * sf * dt * (k.v < 0 ? -1 : 1);
+    if (k.da) { // ドリフトが終わったら車体のずれを少しずつ戻す
+      const back = k.da * Math.min(1, dt * 6);
+      k.da -= back; k.h -= back * 0.6;
+    }
+    k.mh += angDiff(k.h, k.mh) * Math.min(1, dt * grip * 10);
+  }
   k.x += Math.sin(k.mh) * k.v * dt;
   k.z += Math.cos(k.mh) * k.v * dt;
 }
@@ -623,9 +641,11 @@ function limb(a, b, r, mat) {
 }
 
 // ---------- ショッピングカート ----------
+const PIVOT_Z = 2.6; // ドリフトの見た目の回転軸（カートの前のほう）
 function makeKart(color, rider = true) {
-  const g = new THREE.Group(), inner = new THREE.Group(), body = new THREE.Group();
-  g.add(inner); inner.add(body);
+  const g = new THREE.Group(), piv = new THREE.Group(), inner = new THREE.Group(), body = new THREE.Group();
+  g.add(piv); piv.add(inner); inner.add(body);
+  piv.position.z = PIVOT_Z; inner.position.z = -PIVOT_Z;
   const col = new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.05 });
   const W = 1.6, L = 2.4, H = 1.1, B = 1.0, zc = 0.3;
   const bottom = new THREE.Mesh(new THREE.PlaneGeometry(W, L), M.wire);
@@ -699,7 +719,7 @@ function makeKart(color, rider = true) {
   sh.rotation.x = -Math.PI / 2; sh.position.set(0, 0.04, -0.2); sh.userData.noShadow = true; inner.add(sh);
   const attG = new THREE.Group(); inner.add(attG);
   shadowAll(body, true, false);
-  return { g, inner, body, attG, wheels };
+  return { g, piv, inner, body, attG, wheels };
 }
 
 // ---------- 店員さん ----------
@@ -1310,7 +1330,7 @@ socket.on('race', d => {
     const k = makeKart(r.color);
     const kk = {
       id: r.id, name: r.name, color: r.color, cpu: r.cpu, ...k,
-      disp: { x: r.x, z: r.z, h: r.h }, tgt: { x: r.x, z: r.z, h: r.h, v: 0 }, srv: null, srvAt: 0,
+      disp: { x: r.x, z: r.z, h: r.h, m: r.h }, tgt: { x: r.x, z: r.z, h: r.h, m: r.h, v: 0 }, srv: null, srvAt: 0,
       spinA: 0, sc: 1, scale: 1, attType: null, attCount: 0, crowd: null, staff: null, prevF: 0, hopT: 0, lift: 0, lean: 0, prevH: r.h, v: 0
     };
     kk.g.position.set(r.x, 0, r.z); kk.g.rotation.y = r.h;
@@ -1344,7 +1364,7 @@ socket.on('tick', d => {
     const k = G.karts.get(r.i);
     if (!k) continue;
     k.srv = r; k.srvAt = tnow;
-    if (r.i !== socket.id) k.tgt = { x: r.x, z: r.z, h: r.h, v: r.v };
+    if (r.i !== socket.id) k.tgt = { x: r.x, z: r.z, h: r.h, m: r.m == null ? r.h : r.m, v: r.v };
     else {
       if (G.my && (r.it.length + (r.a ? 1 : 0)) > (G.my.it.length + (G.my.a ? 1 : 0)) && r.pn < G.my.pn) { beep(1046, 0.15, 'triangle', 0.08); popSlot(); }
       G.my = r;
@@ -1669,7 +1689,7 @@ function updateRescue(now) {
   if (t > 1150 && !r.moved) {
     r.moved = true;
     const s = me.maxT - 3, p = pointAtS(G.T, s);
-    me.x = p.x; me.z = p.z; me.h = me.mh = Math.atan2(p.tx, p.tz); me.seg = p.i;
+    me.x = p.x; me.z = p.z; me.h = me.mh = Math.atan2(p.tx, p.tz); me.da = 0; me.seg = p.i;
     me.total = s; me.lastS = ((s % G.T.L) + G.T.L) % G.T.L;
     G.camH = me.h;
   }
@@ -1699,9 +1719,11 @@ function frame() {
   PA.mat.uniforms.uScale.value = PN.mat.uniforms.uScale.value = sc;
   renderer.render(scene, camera);
 }
-function kartPt(k, lx, ly, lz) { // カートの座標 → 世界の座標
-  const h = k.disp.h + k.spinA, c = Math.cos(h), s = Math.sin(h), sc = k.sc;
-  return [k.disp.x + (lx * c + lz * s) * sc, ly * sc + k.lift, k.disp.z + (-lx * s + lz * c) * sc];
+const _v = new THREE.Vector3();
+function kartPt(k, lx, ly, lz) { // カートの座標 → 世界の座標（見た目のモデルに合わせる）
+  _v.set(lx, ly, lz);
+  k.inner.localToWorld(_v);
+  return [_v.x, _v.y, _v.z];
 }
 const SPARK = [[0xfff2c4, 0xffffff], [0x40a9ff, 0xb3e0ff], [0xff9100, 0xffd180], [0xe040fb, 0xff80ab]];
 function updateGame(dt, now, tnow) {
@@ -1713,7 +1735,7 @@ function updateGame(dt, now, tnow) {
       G.startChecked = true;
       if (K.w) {
         if (K.wAt >= G.startAt - 1300 && K.wAt <= G.startAt - 650) {
-          me.st.mt = now + 1700; banner('🚀 スタートダッシュ！', '#40c4ff');
+          me.st.mt = now + 1600; me.st.mtP = 1.2; banner('🚀 スタートダッシュ！', '#40c4ff');
           beep(500, 0.5, 'sawtooth', 0.06, 3);
           const p = G.karts.get(socket.id); if (p) burst(PA, me.x, 1, me.z, 40, { sp: 10, up: 5, life: 0.5, size: 0.8, cols: [0x40c4ff, 0xffffff] });
         } else if (K.wAt < G.startAt - 2000) { me.st.stall = now + 1000; banner('💨 エンスト…', '#bdbdbd'); beep(120, 0.6, 'sawtooth', 0.06, 0.5); }
@@ -1748,7 +1770,7 @@ function updateGame(dt, now, tnow) {
     if (tnow - G.lastSend > 50) {
       G.lastSend = tnow;
       const cf = (me.drift ? 128 | (me.drift.lv << 8) | (me.drift.dir > 0 ? 1024 : 0) : 0) | (now < (me.st.mt || 0) || now < (me.st.boost || 0) ? 4 : 0) | (me.rescue ? 2048 : 0);
-      socket.emit('state', { x: +me.x.toFixed(2), z: +me.z.toFixed(2), h: +me.h.toFixed(3), v: +me.v.toFixed(1), cf });
+      socket.emit('state', { x: +me.x.toFixed(2), z: +me.z.toFixed(2), h: +me.h.toFixed(3), m: +me.mh.toFixed(3), v: +me.v.toFixed(1), cf });
     }
   }
   // カート
@@ -1756,17 +1778,18 @@ function updateGame(dt, now, tnow) {
     let f = k.srv ? k.srv.f : 0;
     const isMe = k.id === socket.id && me;
     if (isMe) {
-      k.disp.x = me.x; k.disp.z = me.z; k.disp.h = me.h; k.v = me.v;
+      k.disp.x = me.x; k.disp.z = me.z; k.disp.h = me.h; k.disp.m = me.mh; k.v = me.v;
       f = (now < (me.st.spin || 0) ? 1 : 0) | (now < (me.st.giant || 0) ? 2 : 0) | (now < (me.st.boost || 0) || now < (me.st.mt || 0) ? 4 : 0) |
         (now < (me.st.stop || 0) ? 8 : 0) | (now < (me.st.wax || 0) ? 16 : 0) | (now < (me.st.crash || 0) ? 32 : 0) |
         (me.drift ? 128 | (me.drift.lv << 8) | (me.drift.dir > 0 ? 1024 : 0) : 0) | (me.rescue ? 2048 : 0);
     } else {
       const age = Math.min(0.15, (tnow - k.srvAt) / 1000), t = k.tgt;
-      const ex = t.x + Math.sin(t.h) * t.v * age, ez = t.z + Math.cos(t.h) * t.v * age;
-      if (Math.hypot(ex - k.disp.x, ez - k.disp.z) > 20) { k.disp.x = ex; k.disp.z = ez; k.disp.h = t.h; }
+      const ex = t.x + Math.sin(t.m) * t.v * age, ez = t.z + Math.cos(t.m) * t.v * age;
+      if (Math.hypot(ex - k.disp.x, ez - k.disp.z) > 20) { k.disp.x = ex; k.disp.z = ez; k.disp.h = t.h; k.disp.m = t.m; }
       const a = Math.min(1, dt * 14);
       k.disp.x += (ex - k.disp.x) * a; k.disp.z += (ez - k.disp.z) * a;
       k.disp.h += angDiff(t.h, k.disp.h) * a;
+      k.disp.m += angDiff(t.m, k.disp.m) * a;
       k.v = t.v;
     }
     const rise = f & ~k.prevF, fall = k.prevF & ~f;
@@ -1778,7 +1801,8 @@ function updateGame(dt, now, tnow) {
     if (rise & 2) { FX.ring(k.disp.x, k.disp.z, 0xffd600); FX.puff(k.disp.x, 1, k.disp.z, [0xfff59d, 0xffffff], 20, 2.5); }
     k.prevF = f;
     k.g.position.set(k.disp.x, 0, k.disp.z);
-    k.g.rotation.y = k.disp.h;
+    k.g.rotation.y = k.disp.m;                       // 進む向き
+    k.piv.rotation.y = angDiff(k.disp.h, k.disp.m);  // 車体のずれ（前のほうを軸に後ろが流れる）
     if (k.tag) {
       const cd = Math.hypot(camera.position.x - k.disp.x, camera.position.z - k.disp.z);
       k.tag.visible = cd > 7 && cd < 140;
@@ -1802,20 +1826,21 @@ function updateGame(dt, now, tnow) {
     k.lean += (leanT - k.lean) * Math.min(1, dt * 8);
     k.body.rotation.z = k.lean;
     for (const w of k.wheels) w.rotation.x += k.v * dt / 0.2;
+    k.g.updateMatrixWorld(true);
     // ドリフトの火花
     if (f & 128) {
       const lv = (f >> 8) & 3, cols = SPARK[lv];
       for (const sx of [-0.75, 0.75]) {
         const p = kartPt(k, sx, 0.15, -0.75);
         const n = lv ? 2 : 1;
-        const kvx = Math.sin(k.disp.h) * k.v * 0.85, kvz = Math.cos(k.disp.h) * k.v * 0.85;
+        const kvx = Math.sin(k.disp.m) * k.v * 0.85, kvz = Math.cos(k.disp.m) * k.v * 0.85;
         for (let i = 0; i < n; i++) PA.emit(p[0], p[1], p[2], kvx + R(3), 2 + Math.random() * 4, kvz + R(3), 0.18 + Math.random() * 0.12, lv ? 0.34 + lv * 0.06 : 0.16, pick(cols), 1, 16, 0, 1);
       }
       if (lv && Math.random() < 0.5) { const p = kartPt(k, 0, 0.3, -1.1); PA.emit(p[0], p[1], p[2], 0, 0, 0, 0.08, 1.4 + lv * 0.3, cols[0], 0.5); }
     }
     // ブーストの泡と炎
     if (f & 4) {
-      const p = kartPt(k, 0, 1.0, -2.0), back = k.disp.h + Math.PI, bx = Math.sin(back) * 10, bz = Math.cos(back) * 10;
+      const p = kartPt(k, 0, 1.0, -2.0), back = k.disp.m + Math.PI, bx = Math.sin(back) * 10, bz = Math.cos(back) * 10;
       PN.emit(p[0] + R(0.3), p[1] + R(0.3), p[2] + R(0.3), bx + R(2), 2 + R(1), bz + R(2), 0.5, 0.55, pick([0xfffaf0, 0xf5e6cc, 0xffffff]), 0.9, 0, 1.6, 2);
       PA.emit(p[0], p[1] - 0.3, p[2], bx * 0.6 + R(1), R(1), bz * 0.6 + R(1), 0.18, 0.9, pick([0xff9100, 0xffd740, 0xff3d00]), 0.9, 0, -0.5, 2);
     }
@@ -1861,7 +1886,7 @@ function updateGame(dt, now, tnow) {
   IM.wax.opacity = 0.5 + Math.sin(tnow / 300) * 0.1;
   // カメラ（カートの向きについていく。Bで後ろを見る）
   if (me) {
-    const camT = me.drift ? me.mh + angDiff(me.h, me.mh) * 0.45 : me.h;
+    const camT = me.mh + angDiff(me.h, me.mh) * 0.25; // 進む向きについていく（ドリフト中もカメラが安定）
     G.camH += angDiff(camT, G.camH) * Math.min(1, dt * 6);
     const dir = K.b ? G.camH + Math.PI : G.camH, sc = me.scale > 1 ? 1.5 : 1;
     let cx = me.x - Math.sin(dir) * 8.5 * sc, cz = me.z - Math.cos(dir) * 8.5 * sc;
