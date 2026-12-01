@@ -114,10 +114,10 @@ function angDiff(a, b) {
 }
 function stepKart(k, inp, dt, now) {
   const st = k.st;
-  let maxV = 40 * (k.skill || 1), accel = 24, grip = 1, turnMul = 1;
+  let maxV = 40 * (k.skill || 1), accel = 24, grip = 1;
   let thr = inp.throttle, steer = inp.steer;
   if (now < st.boost) { maxV *= 1.5; thr = 1; accel = 70; }
-  else if (now < st.mt) { maxV *= 1.32; thr = 1; accel = 60; }
+  else if (now < st.mt) { maxV *= st.mtP || 1.12; thr = 1; accel = 34; } // ミニターボ（コーラより弱い）
   if (now < st.giant) maxV *= 1.15;
   if (now < st.dark) maxV *= 0.7;
   const stun = now < st.spin || now < st.stop;
@@ -129,29 +129,47 @@ function stepKart(k, inp, dt, now) {
   if (k.drift) {
     if (!inp.drift || stun || waxed || k.v < 12 || now < st.crash) {
       const lv = k.drift.lv;
-      if (lv > 0 && !stun && !waxed) { st.mt = now + [0, 600, 1100, 1600][lv]; k.mtFire = lv; }
+      if (lv > 0 && !stun && !waxed) {
+        st.mt = now + [0, 550, 900, 1250][lv];
+        st.mtP = [1, 1.08, 1.12, 1.16][lv];
+        k.mtFire = lv;
+      }
       k.drift = null;
-    } else {
-      const s = steer * k.drift.dir;
-      steer = k.drift.dir * (0.72 + 0.48 * s);
-      turnMul = 1.18; grip = 0.45; maxV *= 0.97;
-      k.drift.c += dt * (1 + 0.6 * Math.max(0, s));
-      k.drift.lv = k.drift.c > 2.7 ? 3 : k.drift.c > 1.7 ? 2 : k.drift.c > 0.8 ? 1 : 0;
     }
   } else if (inp.drift && Math.abs(steer) > 0.1 && k.v > 18 && !stun && !waxed) {
     k.drift = { dir: Math.sign(steer), c: 0, lv: 0 };
     k.hop = 1;
   }
+  if (k.drift) maxV *= 0.97;
   if (thr > 0) k.v += accel * thr * dt * (k.v < 0 ? 2 : 1);
   else if (thr < 0) { if (k.v > 0) k.v -= 50 * dt * -thr; else k.v -= 16 * dt * -thr; }
   else k.v -= Math.sign(k.v) * Math.min(Math.abs(k.v), 9 * dt);
   if (k.v > maxV) k.v = Math.max(maxV, k.v - 35 * dt);
   if (k.v < -14) k.v = -14;
-  const sf = Math.min(1, Math.abs(k.v) / 10);
-  const tr = 2.4 * (1 - 0.3 * Math.min(1, Math.abs(k.v) / 45)) * turnMul;
-  k.h -= steer * tr * sf * dt * (k.v < 0 ? -1 : 1);
   if (k.mh == null) k.mh = k.h;
-  k.mh += angDiff(k.h, k.mh) * Math.min(1, dt * grip * 10);
+  if (k.da == null) k.da = 0;
+  const sf = Math.min(1, Math.abs(k.v) / 10);
+  const tr = 2.4 * (1 - 0.3 * Math.min(1, Math.abs(k.v) / 45));
+  if (k.drift) {
+    // 進む道すじが円をえがく（回転の中心はカートから離れたところ）
+    // 内側に切る(右ドリフトならD)ほど小回り、外側に切る(A)ほど大回り
+    const d = k.drift, s = Math.max(-1, Math.min(1, steer * d.dir));
+    const f = s >= 0 ? 0.85 + 0.65 * s : 0.85 + 0.65 * s * 0.95; // D:1.5  なし:0.85  A:0.23
+    k.mh -= d.dir * f * tr * sf * dt;
+    // 車体は進む向きより少し内側を向く（後ろが外にすべる）
+    const target = -d.dir * (0.3 + 0.12 * s);
+    k.da += (target - k.da) * Math.min(1, dt * 6);
+    k.h = k.mh + k.da;
+    d.c += dt * (1 + 0.6 * Math.max(0, s));
+    d.lv = d.c > 2.7 ? 3 : d.c > 1.7 ? 2 : d.c > 0.8 ? 1 : 0;
+  } else {
+    k.h -= steer * tr * sf * dt * (k.v < 0 ? -1 : 1);
+    if (k.da) { // ドリフトが終わったら車体のずれを少しずつ戻す
+      const back = k.da * Math.min(1, dt * 6);
+      k.da -= back; k.h -= back * 0.6;
+    }
+    k.mh += angDiff(k.h, k.mh) * Math.min(1, dt * grip * 10);
+  }
   k.x += Math.sin(k.mh) * k.v * dt;
   k.z += Math.cos(k.mh) * k.v * dt;
 }
@@ -228,7 +246,7 @@ function startRace(room) {
       ai: d.cpu ? newAI() : null
     });
     const last = R.racers[R.racers.length - 1];
-    if (last.cpu && Math.random() < 0.4) last.st.mt = R.startAt + 900 + Math.random() * 600; // CPUのスタートダッシュ
+    if (last.cpu && Math.random() < 0.4) { last.st.mt = R.startAt + 900 + Math.random() * 600; last.st.mtP = 1.2; } // CPUのスタートダッシュ
   });
   // アイテムボックス（3か所×5個）
   [0.12, 0.45, 0.76].forEach(f => {
@@ -455,7 +473,7 @@ function aiStep(r, R, now, dt) {
   r.skill = ai.baseSkill * rb;
   // カーブを抜けたらときどきミニターボ（プレイヤーのドリフトに対抗）
   if (curv > 0.6) ai.curve += dt;
-  else { if (ai.curve > 0.8 && Math.random() < 0.45) r.st.mt = now + 500 + Math.min(900, ai.curve * 300); ai.curve = 0; }
+  else { if (ai.curve > 0.8 && Math.random() < 0.45) { r.st.mt = now + 450 + Math.min(700, ai.curve * 250); r.st.mtP = 1.1; } ai.curve = 0; }
   stepKart(r, { throttle: thr, steer }, dt, now);
   const nr = clampWall(r, T, dt);
   updateProgress(r, T, nr);
@@ -631,7 +649,7 @@ function tickRace(room) {
 
   io.to(room.code).emit('tick', {
     rc: racers.map(r => ({
-      i: r.id, x: +r.x.toFixed(2), z: +r.z.toFixed(2), h: +r.h.toFixed(3), v: +r.v.toFixed(1),
+      i: r.id, x: +r.x.toFixed(2), z: +r.z.toFixed(2), h: +r.h.toFixed(3), m: +(r.mh == null ? r.h : r.mh).toFixed(3), v: +r.v.toFixed(1),
       f: flags(r, now), l: Math.max(1, Math.min(LAPS, Math.floor(r.total / T.L) + 1)), p: r.rankPos,
       a: r.att ? r.att.type : 0, c: r.att ? r.att.count : 0, it: r.items, pn: r.pending.length, fin: r.finished ? 1 : 0
     })),
@@ -711,6 +729,7 @@ io.on('connection', socket => {
     const r = R.racers.find(x => x.id === socket.id && !x.cpu);
     if (!r || ![d.x, d.z, d.h, d.v].every(Number.isFinite)) return;
     r.x = d.x; r.z = d.z; r.h = d.h; r.v = d.v;
+    r.mh = Number.isFinite(d.m) ? d.m : d.h; // 進んでいる向き（ドリフト中は車体の向きとちがう）
     r.cf = (d.cf | 0) & (4 | 128 | 256 | 512 | 1024 | 2048); // ドリフト・ブースト・店員の表示用
     const nr = nearest(R.T, r.x, r.z, r.seg, 30);
     r.seg = nr.i;
