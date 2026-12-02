@@ -6,6 +6,8 @@ const express = require('express');
 const http = require('http');
 const path = require('path');
 const { Server } = require('socket.io');
+const fs = require('fs');
+const crypto = require('crypto');
 
 const app = express();
 const server = http.createServer(app);
@@ -24,17 +26,21 @@ const MAPS = [
   {
     name: 'ショッピングモール店内', theme: 'store', desc: '商品棚の間をかけぬける定番コース',
     ctrl: [[0, 0], [150, 0], [230, 30], [260, 110], [220, 180], [150, 190], [110, 240], [130, 320], [60, 360],
-      [-40, 340], [-90, 270], [-60, 200], [-120, 140], [-130, 60], [-80, 10]]
+      [-40, 340], [-90, 270], [-60, 200], [-120, 140], [-130, 60], [-80, 10]],
+    pads: [{ t: 'dash', s: 70, lat: 0.4 }, { t: 'dash', s: 575, lat: 0 }, { t: 'jump', s: 1030 }, { t: 'dash', s: 1280, lat: -0.4 }]
   },
   {
     name: '屋上駐車場', theme: 'parking', desc: '夕焼けの屋上。長い直線とヘアピン',
     ctrl: [[0, 0], [200, 0], [280, 40], [290, 120], [230, 160], [120, 150], [60, 190], [70, 270], [160, 300],
-      [260, 290], [320, 340], [290, 420], [150, 430], [0, 420], [-80, 360], [-90, 200], [-70, 80], [-50, 20]]
+      [260, 290], [320, 340], [290, 420], [150, 430], [0, 420], [-80, 360], [-90, 200], [-70, 80], [-50, 20]],
+    pads: [{ t: 'dash', s: 70, lat: -0.4 }, { t: 'jump', s: 505 }, { t: 'dash', s: 1180, lat: 0.4 }, { t: 'dash', s: 1300, lat: -0.4 },
+      { t: 'glide', s: 1535, gap: 118 }] // ビルとビルのすき間をグライダーで飛ぶ
   },
   {
     name: '巨大倉庫', theme: 'warehouse', desc: '段ボールだらけの薄暗い倉庫。急カーブ多め',
     ctrl: [[0, 0], [120, -20], [200, 20], [210, 100], [150, 140], [80, 120], [30, 160], [40, 240], [120, 260],
-      [200, 240], [260, 280], [250, 360], [160, 400], [40, 390], [-60, 340], [-100, 250], [-80, 160], [-110, 80], [-70, 20]]
+      [200, 240], [260, 280], [250, 360], [160, 400], [40, 390], [-60, 340], [-100, 250], [-80, 160], [-110, 80], [-70, 20]],
+    pads: [{ t: 'dash', s: 40, lat: 0.4 }, { t: 'dash', s: 715, lat: 0 }, { t: 'jump', s: 1090 }, { t: 'dash', s: 1170, lat: -0.4 }, { t: 'jump', s: 1478 }, { t: 'dash', s: 1655, lat: 0 }]
   },
   // ---- ここから小人サイズのマップ（カートはそのまま、まわりの物が巨大） ----
   {
@@ -42,6 +48,7 @@ const MAPS = [
     ctrl: [[0, 0], [160, 0], [240, 40], [260, 120], [260, 330], [220, 400], [140, 420], [90, 370], [100, 290], [40, 240],
       [-40, 260], [-110, 300], [-170, 260], [-180, 160], [-150, 60], [-80, 10]],
     boxCtrl: [1, 5, 13], // アイテムボックスはギミックのない区間に置く
+    pads: [{ t: 'dash', s: 60, lat: -0.4 }, { t: 'dash', s: 1250, lat: 0.4 }, { t: 'jump', s: 1330 }, { t: 'dash', s: 1540, lat: 0 }],
     zones: [
       { kind: 'doors', from: 3, to: 4, n: 4, sign: '❄ 冷凍ケース 開閉注意' },
       { kind: 'ice', from: 7, to: 11, n: 5, sign: '⛸ アイスバーン すべります' }
@@ -52,6 +59,8 @@ const MAPS = [
     ctrl: [[0, 0], [200, 0], [270, 50], [280, 140], [220, 190], [130, 180], [50, 210], [20, 290], [40, 360], [260, 360],
       [330, 400], [330, 470], [250, 510], [100, 505], [-40, 480], [-110, 400], [-110, 140], [-80, 40]].map(([x, z]) => [x * 0.8, z * 0.8]),
     boxCtrl: [3, 7, 12],
+    pads: [{ t: 'dash', s: 60, lat: 0.4 }, { t: 'jump', s: 125 }, { t: 'dash', s: 400, lat: 0 },
+      { t: 'glide', s: 1058, gap: 108 }, { t: 'dash', s: 1205, lat: -0.35 }], // 売り場の台から台へグライダーで飛ぶ
     zones: [
       { kind: 'oranges', from: 8, to: 9, n: 5, sign: '🍊 オレンジが転がってきます' },
       { kind: 'forest', from: 15, to: 16, n: 5, sign: '🥦 ブロッコリーの森' }
@@ -134,20 +143,23 @@ function angDiff(a, b) {
   return d;
 }
 function stepKart(k, inp, dt, now) {
-  const st = k.st;
-  let maxV = 40 * (k.skill || 1), accel = 24, grip = 1;
+  const st = k.st, base = 40 * (k.skill || 1);
+  let maxV = base, accel = 24, grip = 1;
   let thr = inp.throttle, steer = inp.steer;
   if (now < st.boost) { maxV *= 1.5; thr = 1; accel = 70; }
-  else if (now < st.mt) { maxV *= st.mtP || 1.12; thr = 1; accel = 34; } // ミニターボ（コーラより弱い）
-  if (now < st.giant) maxV *= 1.15;
+  else if (now < st.mt) { maxV *= st.mtP || 1.12; thr = 1; accel = 34; } // ミニターボ・ダッシュ板
+  if (now < st.giant) { maxV = Math.max(maxV, base * 1.5); accel = Math.max(accel, 40); } // 業務用カートは1.5倍
   if (now < st.dark) maxV *= 0.7;
   if (now < st.squash) { maxV *= 0.55; accel *= 0.6; } // ぺちゃんこ
   const stun = now < st.spin || now < st.stop;
-  if (stun) { thr = 0; steer = 0; k.v *= Math.pow(0.12, dt); }
-  if (now < st.crash || now < st.stall) { thr = 0; k.v *= Math.pow(0.02, dt); }
+  const gliding = k.glide && ((k.y || 0) > 0 || (k.vy || 0) > 0); // グライダー中はスピードが落ちない（谷に落ちないように）
+  if (stun) { thr = 0; steer = 0; if (!gliding) k.v *= Math.pow(0.12, dt); }
+  if (now < st.crash || now < st.stall) { thr = 0; if (!gliding) k.v *= Math.pow(0.02, dt); }
   const waxed = now < st.wax;
   if (waxed) { steer = Math.sin(now / 170) * 0.7; grip = 0.12; }
   else if (k.ice) grip = 0.3; // アイスバーン
+  const air = (k.y || 0) > 0 || (k.vy || 0) > 0; // ジャンプ・グライダー中
+  if (air) steer *= k.glide ? 0.8 : 0.45;
   // ドリフト（Kを押しながら曲がる → 離すとミニターボ）
   if (k.drift) {
     if (!inp.drift || stun || waxed || k.v < 12 || now < st.crash) {
@@ -159,14 +171,16 @@ function stepKart(k, inp, dt, now) {
       }
       k.drift = null;
     }
-  } else if (inp.drift && Math.abs(steer) > 0.1 && k.v > 18 && !stun && !waxed) {
+  } else if (inp.drift && !air && Math.abs(steer) > 0.1 && k.v > 18 && !stun && !waxed) {
     k.drift = { dir: Math.sign(steer), c: 0, lv: 0 };
     k.hop = 1;
   }
   if (k.drift) maxV *= 0.97;
-  if (thr > 0) k.v += accel * thr * dt * (k.v < 0 ? 2 : 1);
+  if (air) { if (k.glide && k.v < 30) k.v += 10 * dt; } // 空中ではアクセルもブレーキも効かない
+  else if (thr > 0) k.v += accel * thr * dt * (k.v < 0 ? 2 : 1);
   else if (thr < 0) { if (k.v > 0) k.v -= 50 * dt * -thr; else k.v -= 16 * dt * -thr; }
   else k.v -= Math.sign(k.v) * Math.min(Math.abs(k.v), 9 * dt);
+  if (gliding) maxV = Math.max(maxV, 32);
   if (k.v > maxV) k.v = Math.max(maxV, k.v - 35 * dt);
   if (k.v < -14) k.v = -14;
   if (k.mh == null) k.mh = k.h;
@@ -175,12 +189,11 @@ function stepKart(k, inp, dt, now) {
   const tr = 2.4 * (1 - 0.3 * Math.min(1, Math.abs(k.v) / 45));
   if (k.drift) {
     // 進む道すじが円をえがく（回転の中心はカートから離れたところ）
-    // 内側に切る(右ドリフトならD)ほど小回り、外側に切る(A)ほど大回り
+    // 内側に切るほど小回り、外側に切るほど大回り
     const d = k.drift, s = Math.max(-1, Math.min(1, steer * d.dir));
     const f = s >= 0 ? 0.85 + 0.45 * s : 0.85 + 0.65 * s * 0.95; // 内側:1.3  なし:0.85  外側:0.23
     k.mh -= d.dir * f * tr * sf * dt;
-    // 車体は進む向きより少し内側を向く（後ろが外にすべる）
-    const target = -d.dir * (0.3 + 0.12 * s);
+    const target = -d.dir * (0.3 + 0.12 * s); // 車体は進む向きより少し内側を向く（後ろが外にすべる）
     k.da += (target - k.da) * Math.min(1, dt * 6);
     k.h = k.mh + k.da;
     d.c += dt * (1 + 0.6 * Math.max(0, s)) * (k.ice ? 1.4 : 1); // 氷の上はためやすい
@@ -195,6 +208,20 @@ function stepKart(k, inp, dt, now) {
   }
   k.x += Math.sin(k.mh) * k.v * dt;
   k.z += Math.cos(k.mh) * k.v * dt;
+  if (air) { // 落ちてくる（グライダーはゆっくり）
+    k.vy = (k.vy || 0) - (k.glide ? 5.5 : 28) * dt;
+    k.y = (k.y || 0) + k.vy * dt;
+    k.airT = (k.airT || 0) + dt;
+    if (k.y <= 0) {
+      k.y = 0; k.vy = 0;
+      if (k.airT > 0.35 && !stun) { // 着地でちょっとだけ加速
+        if (now >= (st.mt || 0)) st.mtP = 1.12;
+        st.mt = Math.max(st.mt || 0, now + 500);
+        k.landed = 1;
+      }
+      k.airT = 0; k.glide = false;
+    }
+  }
 }
 function clampWall(k, T, dt) {
   const nr = nearest(T, k.x, k.z, k.seg, 20);
@@ -267,14 +294,68 @@ function gimmickPhysics(k, T, gims, t, nr) {
   return ev;
 }
 
+// ダッシュ板・ジャンプ台・グライダー台・谷（グライダーで飛びこえる所）
+function padPhysics(k, T, pads, nr, now) {
+  let ev = null;
+  if (!pads || !pads.length) return ev;
+  const air = (k.y || 0) > 0 || (k.vy || 0) > 0;
+  for (const p of pads) {
+    const ds = wrapS(T, nr.s - p.s);
+    if (p.type === 'gap') { if (ds > 0 && ds < p.len && !air) ev = 'fall'; continue; }
+    if (air || Math.abs(ds) > p.l / 2 || Math.abs(nr.lat - p.lat) > p.w / 2) continue;
+    if (p.type === 'dash') {
+      if (now >= (k.dashCd || 0)) {
+        if (now >= (k.st.mt || 0)) k.st.mtP = 1.3; else k.st.mtP = Math.max(k.st.mtP || 1, 1.3);
+        k.st.mt = Math.max(k.st.mt || 0, now + 1000);
+        k.dashCd = now + 400; ev = 'dash';
+      }
+    } else if (p.type === 'jump' && k.v > 5) { k.vy = 13; k.y = 0.01; k.glide = false; ev = 'jump'; }
+    else if (p.type === 'glide' && k.v > 5) { k.vy = 12; k.y = 0.01; k.glide = true; k.v = Math.max(k.v, 32); ev = 'glide'; }
+  }
+  return ev;
+}
+
+function basePt(T, s, extra) {
+  s = ((s % T.L) + T.L) % T.L;
+  const p = pointAtS(T, s);
+  return Object.assign({ s, bx: +p.x.toFixed(3), bz: +p.z.toFixed(3), btx: +p.tx.toFixed(5), btz: +p.tz.toFixed(5) }, extra);
+}
+function buildPads(def, T) {
+  const out = [];
+  for (const p of def.pads || []) {
+    if (p.t === 'dash') out.push(basePt(T, p.s, { type: 'dash', lat: (p.lat || 0) * T.half, w: 7, l: 7 }));
+    if (p.t === 'jump') out.push(basePt(T, p.s, { type: 'jump', lat: 0, w: T.half * 2 + 2, l: 5 }));
+    if (p.t === 'glide') {
+      out.push(basePt(T, p.s, { type: 'glide', lat: 0, w: T.half * 2 + 2, l: 6 }));
+      out.push(basePt(T, p.s + 9, { type: 'gap', lat: 0, len: p.gap }));
+    }
+  }
+  return out;
+}
+// 果物（コインのかわり）：ギミック・ダッシュ板・アイテムボックスのない所に、4個ずつ並べる
+function buildFruits(T, zones, pads, boxS) {
+  const ex = [];
+  for (const z of zones) ex.push([z.s0 - 20, z.s1 + 15]);
+  for (const p of pads) ex.push(p.type === 'gap' ? [p.s - 30, p.s + p.len + 15] : [p.s - 14, p.s + 14]);
+  for (const b of boxS) ex.push([b - 15, b + 15]);
+  const bad = s => ex.some(([a, b]) => { const d = wrapS(T, s - a); return d >= 0 && d <= b - a; });
+  const out = [];
+  let k = 0;
+  for (let s = 35; s < T.L - 30; s += 62) {
+    if (bad(s) || bad(s + 15)) continue;
+    const row = k % 2 === 0, lat0 = [-0.45, 0, 0.45][k % 3] * T.half;
+    k++;
+    for (let i = 0; i < 4; i++) {
+      const ss = row ? s : s + i * 4.5, lat = row ? (-0.45 + i * 0.3) * T.half : lat0, p = pointAtS(T, ss);
+      out.push({ x: +(p.x - p.tz * lat).toFixed(2), z: +(p.z + p.tx * lat).toFixed(2), active: true, respawn: 0 });
+    }
+  }
+  return out;
+}
 function buildGimmicks(def, T) {
   const gims = [], zones = [];
   const sOf = i => nearest(T, def.ctrl[i][0], def.ctrl[i][1], null).s;
-  const base = (s, extra) => {
-    s = ((s % T.L) + T.L) % T.L;
-    const p = pointAtS(T, s);
-    return Object.assign({ s, bx: +p.x.toFixed(3), bz: +p.z.toFixed(3), btx: +p.tx.toFixed(5), btz: +p.tz.toFixed(5) }, extra);
-  };
+  const base = (s, extra) => basePt(T, s, extra);
   for (const z of def.zones || []) {
     const s0 = sOf(z.from) + 10;
     let s1 = sOf(z.to) - 10;
@@ -301,6 +382,149 @@ function buildGimmicks(def, T) {
 }
 
 // =====================================================
+//  データ保存（アップデートしても消えないように）
+//  ・環境変数 MONGODB_URI があれば MongoDB Atlas に保存（Render で使う）
+//  ・なければ data.json に保存（自分のパソコンでのテスト用）
+// =====================================================
+const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data.json');
+const DB = { users: new Map(), byName: new Map(), byToken: new Map(), chats: new Map(), mongo: null, dirtyU: new Set(), dirtyC: new Set(), mode: 'file' };
+const START_MONEY = 200;
+const FRUIT_MONEY = 5;                                                    // 果物1個のお金
+const PRIZE = [200, 160, 130, 110, 95, 85, 75, 65, 55, 45, 40, 35];       // 順位ごとのお金
+const CATALOG = [
+  { id: 'b_normal', cat: 'body', name: 'ふつうのカート', price: 0 },
+  { id: 'b_plastic', cat: 'body', name: 'プラスチックカゴ', price: 300 },
+  { id: 'b_wood', cat: 'body', name: '木のカゴ', price: 500 },
+  { id: 'b_black', cat: 'body', name: 'ブラックメタル', price: 600 },
+  { id: 'b_neon', cat: 'body', name: 'ネオンカート', price: 1200 },
+  { id: 'b_gold', cat: 'body', name: 'ゴールドカート', price: 2000 },
+  { id: 'p_red', cat: 'paint', name: 'レッド', price: 0, color: '#e53935' },
+  { id: 'p_blue', cat: 'paint', name: 'ブルー', price: 0, color: '#1e88e5' },
+  { id: 'p_green', cat: 'paint', name: 'グリーン', price: 100, color: '#43a047' },
+  { id: 'p_yellow', cat: 'paint', name: 'イエロー', price: 100, color: '#fdd835' },
+  { id: 'p_orange', cat: 'paint', name: 'オレンジ', price: 100, color: '#fb8c00' },
+  { id: 'p_purple', cat: 'paint', name: 'パープル', price: 150, color: '#8e24aa' },
+  { id: 'p_pink', cat: 'paint', name: 'ピンク', price: 150, color: '#ec407a' },
+  { id: 'p_cyan', cat: 'paint', name: 'シアン', price: 150, color: '#00acc1' },
+  { id: 'p_white', cat: 'paint', name: 'ホワイト', price: 200, color: '#f5f5f5' },
+  { id: 'p_black', cat: 'paint', name: 'ブラック', price: 200, color: '#37474f' },
+  { id: 'a_none', cat: 'acc', name: 'なし', price: 0 },
+  { id: 'a_flag', cat: 'acc', name: '旗', price: 200 },
+  { id: 'a_balloon', cat: 'acc', name: '風船', price: 250 },
+  { id: 'a_shades', cat: 'acc', name: 'サングラス', price: 300 },
+  { id: 'a_leek', cat: 'acc', name: 'ネギ大盛り', price: 350 },
+  { id: 'a_propeller', cat: 'acc', name: 'プロペラぼうし', price: 400 },
+  { id: 'a_crown', cat: 'acc', name: '王冠', price: 900 },
+  { id: 'w_normal', cat: 'wheel', name: 'ふつうのタイヤ', price: 0 },
+  { id: 'w_big', cat: 'wheel', name: 'でかタイヤ', price: 400 },
+  { id: 'w_neon', cat: 'wheel', name: '光るタイヤ', price: 600 },
+  { id: 'w_gold', cat: 'wheel', name: '金のタイヤ', price: 1000 }
+];
+const CAT = Object.fromEntries(CATALOG.map(c => [c.id, c]));
+const DEFAULT_OWNED = ['b_normal', 'p_red', 'p_blue', 'a_none', 'w_normal'];
+const DEFAULT_EQUIP = { body: 'b_normal', paint: 'p_red', acc: 'a_none', wheel: 'w_normal' };
+const nameKey = n => String(n).normalize('NFKC').trim().toLowerCase();
+function fixUser(u) { // 古いデータでも新しい項目がそろうように
+  u.money = u.money || 0;
+  u.owned = Array.isArray(u.owned) ? u.owned : [];
+  for (const id of DEFAULT_OWNED) if (!u.owned.includes(id)) u.owned.push(id);
+  u.equip = Object.assign({}, DEFAULT_EQUIP, u.equip || {});
+  u.friends = u.friends || []; u.reqIn = u.reqIn || []; u.reqOut = u.reqOut || [];
+  u.unread = u.unread || {}; u.tokens = u.tokens || [];
+  u.stats = Object.assign({ races: 0, wins: 0, podium: 0 }, u.stats || {});
+  return u;
+}
+function indexUser(u) { DB.users.set(u._id, u); DB.byName.set(u.nameKey, u); for (const t of u.tokens) DB.byToken.set(t, u); }
+async function dbInit() {
+  const uri = process.env.MONGODB_URI;
+  if (uri) {
+    try {
+      const { MongoClient } = require('mongodb');
+      const cli = new MongoClient(uri);
+      await cli.connect();
+      const db = cli.db(process.env.MONGODB_DB || 'supercart');
+      DB.mongo = { users: db.collection('users'), chats: db.collection('chats') };
+      for (const u of await DB.mongo.users.find({}).toArray()) indexUser(fixUser(u));
+      for (const c of await DB.mongo.chats.find({}).toArray()) DB.chats.set(c._id, c.msgs || []);
+      DB.mode = 'mongo';
+      console.log('MongoDB に接続しました（ユーザー ' + DB.users.size + '人）');
+      return;
+    } catch (e) { console.error('MongoDB に接続できませんでした。data.json を使います:', e.message); DB.mongo = null; }
+  }
+  try {
+    const j = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+    for (const u of j.users || []) indexUser(fixUser(u));
+    for (const [k, v] of Object.entries(j.chats || {})) DB.chats.set(k, v);
+  } catch (e) { }
+  console.log('data.json に保存します（ユーザー ' + DB.users.size + '人）※Render ではデプロイのたびに消えるので MONGODB_URI を設定してね');
+}
+const saveUser = u => DB.dirtyU.add(u._id);
+const saveChat = k => DB.dirtyC.add(k);
+let saving = false;
+async function flush() {
+  if (saving || (!DB.dirtyU.size && !DB.dirtyC.size)) return;
+  saving = true;
+  const us = [...DB.dirtyU], cs = [...DB.dirtyC];
+  DB.dirtyU.clear(); DB.dirtyC.clear();
+  try {
+    if (DB.mongo) {
+      const uw = us.map(id => DB.users.get(id)).filter(Boolean).map(u => ({ replaceOne: { filter: { _id: u._id }, replacement: u, upsert: true } }));
+      if (uw.length) await DB.mongo.users.bulkWrite(uw);
+      if (cs.length) await DB.mongo.chats.bulkWrite(cs.map(k => ({ replaceOne: { filter: { _id: k }, replacement: { _id: k, msgs: DB.chats.get(k) || [] }, upsert: true } })));
+    } else {
+      const j = { users: [...DB.users.values()], chats: Object.fromEntries(DB.chats) };
+      await fs.promises.writeFile(DATA_FILE + '.tmp', JSON.stringify(j));
+      await fs.promises.rename(DATA_FILE + '.tmp', DATA_FILE);
+    }
+  } catch (e) {
+    console.error('保存エラー:', e.message);
+    us.forEach(id => DB.dirtyU.add(id)); cs.forEach(k => DB.dirtyC.add(k));
+  }
+  saving = false;
+}
+setInterval(flush, 2000);
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, async () => { await flush(); process.exit(0); }); // 再起動の前に保存
+
+const hashPass = (pass, salt) => crypto.scryptSync(String(pass), salt, 32).toString('hex');
+function checkPass(u, pass) {
+  const a = Buffer.from(hashPass(pass, u.salt), 'hex'), b = Buffer.from(u.hash, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+const newToken = () => crypto.randomBytes(24).toString('hex');
+function addToken(u) {
+  const t = newToken();
+  u.tokens.push(t);
+  while (u.tokens.length > 5) DB.byToken.delete(u.tokens.shift()); // 端末は5台まで
+  DB.byToken.set(t, u);
+  saveUser(u);
+  return t;
+}
+const myProfile = u => ({ id: u._id, name: u.name, money: u.money, owned: u.owned, equip: u.equip, stats: u.stats });
+const online = new Map(); // ユーザーID → ソケットIDの集まり
+function emitToUser(uid, ev, data) { const set = online.get(uid); if (set) for (const sid of set) io.to(sid).emit(ev, data); }
+function friendsInfo(u) {
+  const f = id => { const o = DB.users.get(id); return o && { id, name: o.name, online: online.has(id) }; };
+  return { friends: u.friends.map(f).filter(Boolean), reqIn: u.reqIn.map(f).filter(Boolean), reqOut: u.reqOut.map(f).filter(Boolean), unread: u.unread };
+}
+function pushFriends(uid) { const u = DB.users.get(uid); if (u) emitToUser(uid, 'friends', friendsInfo(u)); }
+function makeFriends(a, b) {
+  const rm = (arr, id) => { const i = arr.indexOf(id); if (i >= 0) arr.splice(i, 1); };
+  rm(a.reqIn, b._id); rm(a.reqOut, b._id); rm(b.reqIn, a._id); rm(b.reqOut, a._id);
+  if (!a.friends.includes(b._id)) a.friends.push(b._id);
+  if (!b.friends.includes(a._id)) b.friends.push(a._id);
+  saveUser(a); saveUser(b); pushFriends(a._id); pushFriends(b._id);
+  emitToUser(a._id, 'notice', { t: `👥 ${b.name} とフレンドになりました` });
+  emitToUser(b._id, 'notice', { t: `👥 ${a.name} とフレンドになりました` });
+}
+const chatKey = (a, b) => a < b ? a + ':' + b : b + ':' + a;
+// 着せかえ → レースで使う形
+function skinOf(u) { const e = u ? u.equip : DEFAULT_EQUIP; return { b: e.body, p: e.paint, a: e.acc, w: e.wheel }; }
+function cpuSkin() {
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  return { b: pick(['b_normal', 'b_normal', 'b_plastic', 'b_wood', 'b_black']), p: null, a: pick(['a_none', 'a_none', 'a_flag', 'a_balloon', 'a_shades', 'a_propeller', 'a_leek']), w: pick(['w_normal', 'w_normal', 'w_big']) };
+}
+
+// =====================================================
 //  ルーム
 // =====================================================
 const rooms = new Map();
@@ -322,22 +546,25 @@ function roomInfo(room) {
 const emitRoom = room => io.to(room.code).emit('room', roomInfo(room));
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 function newAI() {
-  return { lane: (Math.random() * 2 - 1) * 0.5, laneT: 0, itemT: 0, baseSkill: 0.9 + Math.random() * 0.1, seed: Math.random() * 10, stuck: 0, curve: 0 };
+  return { lane: (Math.random() * 2 - 1) * 0.5, laneT: 0, itemT: 0, baseSkill: 0.9 + Math.random() * 0.1, seed: Math.random() * 10, stuck: 0, curve: 0, dashy: Math.random() < 0.6 };
 }
 
 function startRace(room) {
   const def = MAPS[room.map];
   const T = prepTrack(buildPts(def.ctrl), HALF_W);
-  const GM = buildGimmicks(def, T);
+  const GM = buildGimmicks(def, T), pads = buildPads(def, T);
   const R = {
-    code: room.code, T, gims: GM.gims, zones: GM.zones, gStats: {}, racers: [], objs: [], boxes: [], events: [], oid: 0,
+    code: room.code, T, gims: GM.gims, zones: GM.zones, pads, fruits: [], gStats: {}, racers: [], objs: [], boxes: [], events: [], oid: 0,
     startAt: Date.now() + 5000, finishCount: 0, firstHumanAt: 0, endAt: 0, saleUntil: 0, teidenUntil: 0
   };
   const humans = [...room.humans.entries()];
   const names = shuffle(CPU_NAMES.slice());
   const list = [];
-  for (let i = 0; i < TOTAL_RACERS - humans.length; i++) list.push({ cpu: true, id: 'c' + i, sid: null, name: names[i % names.length] });
-  humans.forEach(([sid, h]) => list.push({ cpu: false, id: sid, sid, name: h.name })); // プレイヤーは後ろからスタート
+  for (let i = 0; i < TOTAL_RACERS - humans.length; i++) list.push({ cpu: true, id: 'c' + i, sid: null, name: names[i % names.length], skin: cpuSkin() });
+  humans.forEach(([sid, h]) => { // プレイヤーは後ろからスタート。着せかえを反映
+    const u = h.uid && DB.users.get(h.uid);
+    list.push({ cpu: false, id: sid, sid, uid: u ? u._id : null, name: u ? u.name : h.name, skin: skinOf(u) });
+  });
   list.forEach((d, gi) => {
     const row = Math.floor(gi / 2), col = gi % 2;
     const back = 6 + row * 6.5 + (col ? 3 : 0);
@@ -346,8 +573,9 @@ function startRace(room) {
     const h = Math.atan2(p.tx, p.tz);
     const hi = humans.findIndex(([sid]) => sid === d.id);
     const ci = hi >= 0 ? hi : humans.length + gi; // プレイヤーには赤・青・緑…の目立つ色
+    const paint = d.uid && CAT[d.skin.p] ? CAT[d.skin.p].color : null; // ログインしている人はロッカーで選んだ色
     R.racers.push({
-      ...d, color: COLORS[ci % COLORS.length],
+      ...d, color: paint || COLORS[ci % COLORS.length], fruit: 0, y: 0, vy: 0,
       x: p.x - p.tz * lat, z: p.z + p.tx * lat, h, mh: h, v: 0, seg: p.i,
       total: -back, lastS: T.L - back, st: {}, items: [], pending: [], att: null,
       invUntil: 0, immuneUntil: 0, scale: 1, rad: 1.8, skill: 1,
@@ -359,6 +587,7 @@ function startRace(room) {
   });
   // アイテムボックス（3か所×5個）
   const boxS = def.boxCtrl ? def.boxCtrl.map(i => nearest(T, def.ctrl[i][0], def.ctrl[i][1], null).s + 6) : [0.12, 0.45, 0.76].map(f => T.L * f);
+  R.fruits = buildFruits(T, R.zones, pads, boxS);
   boxS.forEach(bs => {
     const p = pointAtS(T, bs);
     [-0.6, -0.3, 0, 0.3, 0.6].forEach(l => R.boxes.push({ x: p.x - p.tz * l * T.half, z: p.z + p.tx * l * T.half, active: true, respawn: 0 }));
@@ -366,9 +595,9 @@ function startRace(room) {
   room.race = R;
   io.to(room.code).emit('race', {
     pts: T.pts, half: T.half, theme: def.theme, mapName: def.name, laps: LAPS, countdown: R.startAt - Date.now(),
-    gims: R.gims, zones: R.zones,
+    gims: R.gims, zones: R.zones, pads: R.pads, fruits: R.fruits.map(f => [f.x, f.z]),
     boxes: R.boxes.map(b => [b.x, b.z]),
-    racers: R.racers.map(r => ({ id: r.id, name: r.name, color: r.color, cpu: r.cpu, x: r.x, z: r.z, h: r.h, seg: r.seg }))
+    racers: R.racers.map(r => ({ id: r.id, name: r.name, color: r.color, cpu: r.cpu, x: r.x, z: r.z, h: r.h, seg: r.seg, skin: r.skin }))
   });
   emitRoom(room);
 }
@@ -385,7 +614,19 @@ function ranking(R) {
 function endRace(room) {
   const R = room.race;
   if (!R) return;
-  const list = ranking(R).map((r, i) => ({ rank: i + 1, id: r.id, name: r.name, cpu: r.cpu, color: r.color, time: r.finished ? r.finishTime : null }));
+  const list = ranking(R).map((r, i) => {
+    const e = { rank: i + 1, id: r.id, name: r.name, cpu: r.cpu, color: r.color, time: r.finished ? r.finishTime : null };
+    const u = !r.cpu && r.uid && DB.users.get(r.uid);
+    if (u) { // 順位と、ゴールしたときの果物の数でお金がもらえる
+      const base = PRIZE[i] || 20, fb = (r.fruit || 0) * FRUIT_MONEY;
+      u.money += base + fb;
+      u.stats.races++; if (i === 0) u.stats.wins++; if (i < 3) u.stats.podium++;
+      saveUser(u);
+      e.reward = { base, fruit: r.fruit || 0, fb, total: base + fb, money: u.money };
+      emitToUser(u._id, 'me', myProfile(u));
+    }
+    return e;
+  });
   io.to(room.code).emit('results', { list, solo: room.solo });
   room.race = null;
   if (room.humans.size === 0) rooms.delete(room.code);
@@ -434,9 +675,14 @@ function rollItem(R, r) {
   return 'banana';
 }
 
+const HIT_KINDS = new Set(['spin', 'egg', 'crash', 'squash', 'stop']);
 function giveEffect(R, r, kind, dur) {
   const now = Date.now();
   dur = dur || EFF[kind];
+  if (HIT_KINDS.has(kind)) { // 果物を持っているほど復帰が少し早い（10個で2割）。当たると3個散らばる
+    dur = Math.round(dur * (1 - 0.02 * Math.min(10, r.fruit || 0)));
+    r.fruit = Math.max(0, (r.fruit || 0) - 3);
+  }
   if (kind === 'egg') r.st.spin = now + dur; else r.st[kind] = now + dur;
   if (kind === 'giant') r.invUntil = now + dur;
   if (!r.cpu && r.sid) io.to(r.sid).emit('effect', { k: kind, d: dur });
@@ -574,7 +820,11 @@ function attachItem(R, r) {
 function aiStep(r, R, now, dt) {
   const T = R.T, ai = r.ai;
   if (now > ai.laneT) { ai.lane = (Math.random() * 2 - 1) * 0.5; ai.laneT = now + 1500 + Math.random() * 3000; }
-  const lane = aiGimmickLane(r, R, now - R.startAt);
+  let lane = aiGimmickLane(r, R, now - R.startAt);
+  if (lane == null && ai.dashy) { // ダッシュ板をねらうCPUもいる
+    const dp = R.pads.find(p => p.type === 'dash' && wrapS(T, p.s - r.lastS) > 3 && wrapS(T, p.s - r.lastS) < 45);
+    if (dp) lane = dp.lat / T.half;
+  }
   const useLane = lane == null ? ai.lane : lane;
   const look = lane == null ? 6 + Math.floor(Math.abs(r.v) / 7) : 3 + Math.floor(Math.abs(r.v) / 10); // ギミックの近くでは近くを見る
   const j = (r.seg + look) % T.N, p = T.pts[j], tn = T.tan[j];
@@ -605,7 +855,16 @@ function aiStep(r, R, now, dt) {
   r.lastEv = ev;
   if (ev === 'spin') hitRacer(R, r, 'spin', null);
   else if (ev === 'wax' && now > (r.mistCd || 0)) { r.mistCd = now + 2000; if (now >= r.invUntil) giveEffect(R, r, 'wax', 900); }
-  updateProgress(r, T, nr);
+  let nr2 = nr;
+  if (padPhysics(r, T, R.pads, nr, now) === 'fall') { // 谷に落ちた → 店員さんが向こう側へ
+    const gap = R.pads.find(p => p.type === 'gap' && wrapS(T, nr.s - p.s) > 0 && wrapS(T, nr.s - p.s) < p.len);
+    const p = pointAtS(T, gap.s + gap.len + 8);
+    r.x = p.x; r.z = p.z; r.h = r.mh = Math.atan2(p.tx, p.tz); r.da = 0; r.v = 10; r.y = 0; r.vy = 0; r.seg = p.i; r.drift = null;
+    r.st.stall = now + 700;
+    R.gStats.fall = (R.gStats.fall || 0) + 1;
+    nr2 = nearest(T, r.x, r.z, r.seg, 4);
+  }
+  updateProgress(r, T, nr2);
   // 引っかかり対策
   const stunned = now < (r.st.spin || 0) || now < (r.st.stop || 0) || now < (r.st.crash || 0);
   if (!stunned && Math.abs(r.v) < 4) {
@@ -721,6 +980,7 @@ function updateObjs(R, now, dt) {
       if (o.type !== 'bousou') o.h = Math.atan2(o.vx, o.vz);
       for (const r of R.racers) {
         if (r.id === o.owner && now - o.born < 600) continue;
+        if ((r.y || 0) > 2.5) continue; // 高く飛んでいる人には当たらない
         if (Math.hypot(r.x - o.x, r.z - o.z) < r.rad + o.rad) {
           hitRacer(R, r, o.type === 'egg' ? 'egg' : 'spin', o);
           o.dead = true; break;
@@ -734,6 +994,7 @@ function updateObjs(R, now, dt) {
     } else {
       for (const r of R.racers) {
         if (Math.hypot(r.x - o.x, r.z - o.z) >= r.rad + o.rad) continue;
+        if ((r.y || 0) > 1.2) continue; // ジャンプ中は設置物をとびこえる
         if (o.type === 'wax') {
           if ((o.cd[r.id] || 0) > now) continue;
           o.cd[r.id] = now + 2500;
@@ -752,7 +1013,7 @@ function updateObjs(R, now, dt) {
 function flags(r, now) {
   const s = r.st;
   return (now < s.spin ? 1 : 0) | (now < s.giant ? 2 : 0) | (now < s.boost || now < s.mt ? 4 : 0) | (now < s.stop ? 8 : 0) |
-    (now < s.wax ? 16 : 0) | (now < s.crash ? 32 : 0) | (now < s.dark ? 64 : 0) | (now < s.squash ? 4096 : 0) | (r.cpu ? 0 : (r.cf || 0));
+    (now < s.wax ? 16 : 0) | (now < s.crash ? 32 : 0) | (now < s.dark ? 64 : 0) | (now < s.squash ? 4096 : 0) | (r.cpu ? (r.glide && r.y > 0 ? 8192 : 0) : (r.cf || 0));
 }
 
 function tickRace(room) {
@@ -784,6 +1045,7 @@ function tickRace(room) {
         const o = (md - d) / d;
         const aw = a.cpu ? (b.cpu ? 0.5 : 1) : 0, bw = b.cpu ? (a.cpu ? 0.5 : 1) : 0;
         a.x -= dx * o * aw; a.z -= dz * o * aw; b.x += dx * o * bw; b.z += dz * o * bw;
+        if (Math.abs((a.y || 0) - (b.y || 0)) > 2) continue;
         if (a.scale > 1 && b.scale === 1) crush(R, a, b);
         if (b.scale > 1 && a.scale === 1) crush(R, b, a);
       }
@@ -795,6 +1057,16 @@ function tickRace(room) {
         if (Math.hypot(r.x - b.x, r.z - b.z) < r.rad + 1.6) {
           b.active = false; b.respawn = now + 2500;
           if (cap(r) < 2) r.pending.push({ type: rollItem(R, r), at: now + 1000 });
+          break;
+        }
+      }
+    }
+    for (const f of R.fruits) { // 果物をひろう（10個まで）
+      if (!f.active) { if (now >= f.respawn) f.active = true; else continue; }
+      for (const r of racers) {
+        if (Math.hypot(r.x - f.x, r.z - f.z) < r.rad + 1.2 && (r.y || 0) < 3) {
+          f.active = false; f.respawn = now + 10000;
+          if (r.fruit < 10) r.fruit++;
           break;
         }
       }
@@ -822,12 +1094,13 @@ function tickRace(room) {
 
   io.to(room.code).emit('tick', {
     rc: racers.map(r => ({
-      i: r.id, x: +r.x.toFixed(2), z: +r.z.toFixed(2), h: +r.h.toFixed(3), m: +(r.mh == null ? r.h : r.mh).toFixed(3), v: +r.v.toFixed(1),
+      i: r.id, x: +r.x.toFixed(2), z: +r.z.toFixed(2), y: +(r.y || 0).toFixed(2), h: +r.h.toFixed(3), m: +(r.mh == null ? r.h : r.mh).toFixed(3), v: +r.v.toFixed(1), fr: r.fruit,
       f: flags(r, now), l: Math.max(1, Math.min(LAPS, Math.floor(r.total / T.L) + 1)), p: r.rankPos,
       a: r.att ? r.att.type : 0, c: r.att ? r.att.count : 0, it: r.items, pn: r.pending.length, fin: r.finished ? 1 : 0
     })),
     ob: R.objs.map(o => ({ i: o.id, t: o.type, x: +o.x.toFixed(2), z: +o.z.toFixed(2), h: +o.h.toFixed(2) })),
     bx: R.boxes.map(b => b.active ? 1 : 0).join(''),
+    fv: R.fruits.map(f => f.active ? 1 : 0).join(''),
     rem: R.firstHumanAt && !R.endAt ? Math.max(0, FINISH_WAIT - (now - R.firstHumanAt)) : 0
   });
 }
@@ -857,11 +1130,156 @@ io.on('connection', socket => {
     emitRoom(room);
   };
   const enter = (room, name) => {
-    room.humans.set(socket.id, { name: cleanName(name) });
+    const u = socket.data.uid && DB.users.get(socket.data.uid);
+    room.humans.set(socket.id, { name: u ? u.name : cleanName(name), uid: u ? u._id : null });
     socket.join(room.code);
     socket.data.room = room.code;
   };
 
+  // ---------- アカウント ----------
+  const me = () => socket.data.uid && DB.users.get(socket.data.uid);
+  const ack = cb => typeof cb === 'function' ? cb : () => { };
+  socket.emit('catalog', { items: CATALOG, prize: PRIZE, fruitMoney: FRUIT_MONEY, db: DB.mode });
+  const unbind = () => {
+    const uid = socket.data.uid;
+    if (!uid) return;
+    socket.data.uid = null;
+    const set = online.get(uid);
+    if (set) { set.delete(socket.id); if (!set.size) { online.delete(uid); const u = DB.users.get(uid); if (u) u.friends.forEach(pushFriends); } }
+  };
+  const bind = u => {
+    unbind();
+    socket.data.uid = u._id;
+    const first = !online.has(u._id);
+    if (first) online.set(u._id, new Set());
+    online.get(u._id).add(socket.id);
+    pushFriends(u._id);
+    if (first) u.friends.forEach(pushFriends); // フレンドに「オンライン」を知らせる
+  };
+  socket.on('register', (d, cb) => {
+    cb = ack(cb);
+    const name = String(d && d.name || '').trim(), pass = String(d && d.pass || '');
+    if ([...name].length < 2 || [...name].length > 12) return cb({ err: 'ユーザー名は2〜12文字にしてね' });
+    if (/[\s<>&"'\\]/.test(name)) return cb({ err: 'ユーザー名に空白や記号（< > & " \' \\）は使えません' });
+    if (pass.length < 4 || pass.length > 64) return cb({ err: 'パスワードは4文字以上にしてね' });
+    if (DB.byName.has(nameKey(name))) return cb({ err: 'そのユーザー名はもう使われています' });
+    const salt = crypto.randomBytes(16).toString('hex');
+    const u = fixUser({ _id: crypto.randomBytes(8).toString('hex'), name, nameKey: nameKey(name), salt, hash: hashPass(pass, salt), money: START_MONEY, created: Date.now() });
+    indexUser(u);
+    const token = addToken(u);
+    bind(u);
+    cb({ ok: 1, token, me: myProfile(u) });
+  });
+  socket.on('login', (d, cb) => {
+    cb = ack(cb);
+    socket.data.tries = (socket.data.tries || 0) + 1;
+    if (socket.data.tries > 10) return cb({ err: 'ログインを何度も失敗しました。少し待ってからやり直してね' });
+    const u = DB.byName.get(nameKey(d && d.name || ''));
+    if (!u || !checkPass(u, d && d.pass || '')) return cb({ err: 'ユーザー名かパスワードがちがいます' });
+    socket.data.tries = 0;
+    const token = addToken(u);
+    bind(u);
+    cb({ ok: 1, token, me: myProfile(u) });
+  });
+  socket.on('auth', (d, cb) => { // 保存してあるトークンで自動ログイン
+    cb = ack(cb);
+    const u = DB.byToken.get(String(d && d.token || ''));
+    if (!u) return cb({ err: 'expired' });
+    bind(u);
+    cb({ ok: 1, me: myProfile(u) });
+  });
+  socket.on('logout', (d, cb) => {
+    cb = ack(cb);
+    const u = me(), t = String(d && d.token || '');
+    if (u && u.tokens.includes(t)) { u.tokens = u.tokens.filter(x => x !== t); DB.byToken.delete(t); saveUser(u); }
+    unbind();
+    cb({ ok: 1 });
+  });
+  // ---------- フレンド ----------
+  socket.on('friendReq', (d, cb) => {
+    cb = ack(cb);
+    const u = me();
+    if (!u) return cb({ err: 'ログインしてね' });
+    const t = DB.byName.get(nameKey(d && d.name || ''));
+    if (!t) return cb({ err: 'そのユーザーは見つかりません' });
+    if (t === u) return cb({ err: '自分は追加できません' });
+    if (u.friends.includes(t._id)) return cb({ err: 'もうフレンドです' });
+    if (u.friends.length >= 100) return cb({ err: 'フレンドは100人までです' });
+    if (u.reqIn.includes(t._id)) { makeFriends(u, t); return cb({ ok: 1, msg: 'フレンドになりました' }); }
+    if (!u.reqOut.includes(t._id)) { u.reqOut.push(t._id); t.reqIn.push(u._id); saveUser(u); saveUser(t); }
+    pushFriends(u._id); pushFriends(t._id);
+    emitToUser(t._id, 'notice', { t: `👥 ${u.name} からフレンド申請が来ました` });
+    cb({ ok: 1, msg: `${t.name} に申請しました` });
+  });
+  socket.on('friendAns', (d, cb) => {
+    cb = ack(cb);
+    const u = me(), t = u && DB.users.get(String(d && d.id || ''));
+    if (!u || !t || !u.reqIn.includes(t._id)) return cb({ err: '申請が見つかりません' });
+    if (d.ok) makeFriends(u, t);
+    else {
+      u.reqIn = u.reqIn.filter(x => x !== t._id); t.reqOut = t.reqOut.filter(x => x !== u._id);
+      saveUser(u); saveUser(t); pushFriends(u._id); pushFriends(t._id);
+    }
+    cb({ ok: 1 });
+  });
+  socket.on('friendDel', (d, cb) => {
+    cb = ack(cb);
+    const u = me(), t = u && DB.users.get(String(d && d.id || ''));
+    if (!u || !t) return cb({ err: '見つかりません' });
+    for (const [a, b] of [[u, t], [t, u]]) { a.friends = a.friends.filter(x => x !== b._id); a.reqOut = a.reqOut.filter(x => x !== b._id); a.reqIn = a.reqIn.filter(x => x !== b._id); delete a.unread[b._id]; saveUser(a); }
+    pushFriends(u._id); pushFriends(t._id);
+    cb({ ok: 1 });
+  });
+  // ---------- チャット ----------
+  socket.on('chatOpen', (d, cb) => {
+    cb = ack(cb);
+    const u = me(), id = String(d && d.id || '');
+    if (!u || !u.friends.includes(id)) return cb({ err: 'フレンドだけとチャットできます' });
+    if (u.unread[id]) { delete u.unread[id]; saveUser(u); pushFriends(u._id); }
+    cb({ ok: 1, msgs: (DB.chats.get(chatKey(u._id, id)) || []).slice(-60) });
+  });
+  socket.on('chatSend', (d, cb) => {
+    cb = ack(cb);
+    const u = me(), id = String(d && d.id || ''), t = DB.users.get(id);
+    if (!u || !t || !u.friends.includes(id)) return cb({ err: 'フレンドだけとチャットできます' });
+    const now = Date.now();
+    socket.data.chatT = (socket.data.chatT || []).filter(x => now - x < 5000);
+    if (socket.data.chatT.length >= 6) return cb({ err: '送るのが速すぎます。少し待ってね' });
+    socket.data.chatT.push(now);
+    const text = String(d.text || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 200);
+    let inv = null;
+    if (d.inv) { const room = getRoom(); if (room && !room.solo) inv = room.code; else return cb({ err: 'ルームに入っているときだけ招待できます' }); }
+    if (!text && !inv) return cb({ err: 'メッセージを入れてね' });
+    const msg = { f: u._id, t: text, at: now };
+    if (inv) msg.inv = inv;
+    const k = chatKey(u._id, id), arr = DB.chats.get(k) || [];
+    arr.push(msg);
+    while (arr.length > 100) arr.shift();
+    DB.chats.set(k, arr); saveChat(k);
+    t.unread[u._id] = (t.unread[u._id] || 0) + 1; saveUser(t);
+    emitToUser(t._id, 'chatMsg', { with: u._id, name: u.name, msg });
+    emitToUser(u._id, 'chatMsg', { with: id, name: t.name, msg, mine: 1 });
+    pushFriends(t._id);
+    cb({ ok: 1 });
+  });
+  // ---------- ショップ・ロッカー ----------
+  socket.on('buy', (d, cb) => {
+    cb = ack(cb);
+    const u = me(), it = CAT[d && d.id];
+    if (!u) return cb({ err: 'ログインしてね' });
+    if (!it) return cb({ err: 'その商品はありません' });
+    if (u.owned.includes(it.id)) return cb({ err: 'もう持っています' });
+    if (u.money < it.price) return cb({ err: 'お金が足りません' });
+    u.money -= it.price; u.owned.push(it.id); saveUser(u);
+    cb({ ok: 1, me: myProfile(u) });
+  });
+  socket.on('equip', (d, cb) => {
+    cb = ack(cb);
+    const u = me(), it = CAT[d && d.id];
+    if (!u || !it || !u.owned.includes(it.id)) return cb({ err: '持っていません' });
+    u.equip[it.cat] = it.id; saveUser(u);
+    cb({ ok: 1, me: myProfile(u) });
+  });
   socket.on('solo', d => {
     leave();
     const room = { code: 'S' + socket.id, solo: true, host: socket.id, map: clampMap(d && d.map), humans: new Map(), race: null };
@@ -902,8 +1320,9 @@ io.on('connection', socket => {
     const r = R.racers.find(x => x.id === socket.id && !x.cpu);
     if (!r || ![d.x, d.z, d.h, d.v].every(Number.isFinite)) return;
     r.x = d.x; r.z = d.z; r.h = d.h; r.v = d.v;
+    r.y = Number.isFinite(d.y) ? Math.max(0, Math.min(40, d.y)) : 0;
     r.mh = Number.isFinite(d.m) ? d.m : d.h; // 進んでいる向き（ドリフト中は車体の向きとちがう）
-    r.cf = (d.cf | 0) & (1 | 4 | 16 | 128 | 256 | 512 | 1024 | 2048); // スピン・ドリフト・ブースト・店員の表示用
+    r.cf = (d.cf | 0) & (1 | 4 | 16 | 128 | 256 | 512 | 1024 | 2048 | 8192); // スピン・ドリフト・ブースト・店員・グライダーの表示用
     const nr = nearest(R.T, r.x, r.z, r.seg, 30);
     r.seg = nr.i;
     updateProgress(r, R.T, nr);
@@ -915,11 +1334,18 @@ io.on('connection', socket => {
     if (!r) return;
     if (d.a === 'attach') attachItem(R, r); else useItem(R, r, !!d.back);
   });
+  socket.on('ouch', () => { // 自分の画面で起きたギミックのスピン（オレンジ）→ 果物を落とす
+    const room = getRoom(), R = room && room.race, now = Date.now();
+    const r = R && R.racers.find(x => x.id === socket.id && !x.cpu);
+    if (!r || now < (r.ouchCd || 0)) return;
+    r.ouchCd = now + 1500;
+    r.fruit = Math.max(0, (r.fruit || 0) - 3);
+  });
   socket.on('leave', leave);
-  socket.on('disconnect', leave);
+  socket.on('disconnect', () => { leave(); unbind(); });
 });
 
 if (require.main === module) {
-  server.listen(PORT, () => console.log('スーパー買い物カート server on ' + PORT));
+  dbInit().then(() => server.listen(PORT, () => console.log('スーパー買い物カート server on ' + PORT)));
 }
-module.exports = { rollItem, MAPS, buildPts, prepTrack, nearest, pointAtS, rooms, startRace, tickRace, aiStep, newAI, useItem, attachItem, io, server };
+module.exports = { DB, dbInit, flush, CATALOG, rollItem, MAPS, buildPts, prepTrack, nearest, pointAtS, rooms, startRace, tickRace, aiStep, newAI, useItem, attachItem, io, server };
