@@ -25,21 +25,22 @@ const FINISH_WAIT = 30000; // 最初の人がゴールしてから最大30秒
 const MAPS = [
   {
     name: 'ショッピングモール店内', theme: 'store', desc: '商品棚の間をかけぬける定番コース',
-    ctrl: [[0, 0], [150, 0], [230, 30], [260, 110], [220, 180], [150, 190], [110, 240], [130, 320], [60, 360],
-      [-40, 340], [-90, 270], [-60, 200], [-120, 140], [-130, 60], [-80, 10]],
+    // [x, z, 道の幅の半分]（せまい通路と広い所がある）
+    ctrl: [[0, 0, 16], [150, 0, 17], [230, 30, 14], [260, 110, 11], [220, 180, 10], [150, 190, 10], [110, 240, 11], [130, 320, 13], [60, 360, 15],
+      [-40, 340, 16], [-90, 270, 13], [-60, 200, 10], [-120, 140, 11], [-130, 60, 14], [-80, 10, 16]],
     pads: [{ t: 'dash', s: 70, lat: 0.4 }, { t: 'dash', s: 575, lat: 0 }, { t: 'jump', s: 1030 }, { t: 'dash', s: 1280, lat: -0.4 }]
   },
   {
     name: '屋上駐車場', theme: 'parking', desc: '夕焼けの屋上。長い直線とヘアピン',
-    ctrl: [[0, 0], [200, 0], [280, 40], [290, 120], [230, 160], [120, 150], [60, 190], [70, 270], [160, 300],
-      [260, 290], [320, 340], [290, 420], [150, 430], [0, 420], [-80, 360], [-90, 200], [-70, 80], [-50, 20]],
+    ctrl: [[0, 0, 18], [200, 0, 18], [280, 40, 15], [290, 120, 13], [230, 160, 11], [120, 150, 11], [60, 190, 11], [70, 270, 13], [160, 300, 15],
+      [260, 290, 16], [320, 340, 14], [290, 420, 13], [150, 430, 16], [0, 420, 15], [-80, 360, 14], [-90, 200, 14], [-70, 80, 15], [-50, 20, 17]],
     pads: [{ t: 'dash', s: 70, lat: -0.4 }, { t: 'jump', s: 505 }, { t: 'dash', s: 1180, lat: 0.4 }, { t: 'dash', s: 1300, lat: -0.4 },
       { t: 'glide', s: 1535, gap: 118 }] // ビルとビルのすき間をグライダーで飛ぶ
   },
   {
     name: '巨大倉庫', theme: 'warehouse', desc: '段ボールだらけの薄暗い倉庫。急カーブ多め',
-    ctrl: [[0, 0], [120, -20], [200, 20], [210, 100], [150, 140], [80, 120], [30, 160], [40, 240], [120, 260],
-      [200, 240], [260, 280], [250, 360], [160, 400], [40, 390], [-60, 340], [-100, 250], [-80, 160], [-110, 80], [-70, 20]],
+    ctrl: [[0, 0, 15], [120, -20, 15], [200, 20, 13], [210, 100, 11], [150, 140, 9], [80, 120, 10], [30, 160, 11], [40, 240, 12], [120, 260, 13],
+      [200, 240, 14], [260, 280, 12], [250, 360, 11], [160, 400, 12], [40, 390, 14], [-60, 340, 15], [-100, 250, 13], [-80, 160, 10], [-110, 80, 11], [-70, 20, 13]],
     pads: [{ t: 'dash', s: 40, lat: 0.4 }, { t: 'dash', s: 715, lat: 0 }, { t: 'jump', s: 1090 }, { t: 'dash', s: 1170, lat: -0.4 }, { t: 'jump', s: 1478 }, { t: 'dash', s: 1655, lat: 0 }]
   },
   // ---- ここから小人サイズのマップ（カートはそのまま、まわりの物が巨大） ----
@@ -65,6 +66,34 @@ const MAPS = [
       { kind: 'oranges', from: 8, to: 9, n: 5, sign: '🍊 オレンジが転がってきます' },
       { kind: 'forest', from: 15, to: 16, n: 5, sign: '🥦 ブロッコリーの森' }
     ]
+  },
+  // ---- ここから「道の幅がいろいろ＋ブーストで行ける近道」のマップ ----
+  {
+    name: 'お菓子売り場', theme: 'candy', desc: 'せまい通路と広い広場。ブーストでポップコーンの近道へ',
+    ctrl: [[0, 0, 17], [160, 0, 17], [240, 30, 13], [270, 110, 10], [268, 230, 9], [230, 300, 11], [150, 320, 13], [90, 330, 11], [85, 410, 11],
+      [40, 445, 12], [-5, 410, 11], [-10, 330, 11], [-70, 320, 13], [-150, 300, 15], [-190, 220, 18], [-180, 120, 16], [-110, 40, 15], [-50, 5, 16]],
+    cuts: [{ a: 7, b: 11, w: 9 }], // ブーストがあれば通れる近道（ふつうだと遅い床）
+    boxCtrl: [1, 6, 14],
+    pads: [{ t: 'dash', c: 0, off: 60, lat: 0.35 }, { t: 'dash', c: 4, off: 0, lat: 0 }, { t: 'jump', c: 14, off: 25 }, { t: 'dash', c: 12, off: 10, lat: -0.3 }]
+  },
+  {
+    name: 'フードコート', theme: 'food', desc: '広場とせまい屋台通り。ブーストで客席の間をつっきれ',
+    ctrl: [[0, 0, 15], [170, 0, 15], [250, 40, 12], [265, 120, 9], [240, 180, 9], [180, 200, 10], [130, 240, 14], [130, 320, 18], [190, 370, 16], [290, 370, 12],
+      [360, 400, 11], [370, 470, 13], [300, 520, 16], [170, 520, 16], [60, 510, 14], [-20, 470, 12],
+      [-40, 395, 9], [-110, 405, 10], [-170, 335, 10], [-115, 265, 10], [-40, 280, 9],
+      [-40, 170, 12], [-30, 60, 14]].map(([x, z, w]) => [x * 0.9, z * 0.9, w]),
+    cuts: [{ a: 16, b: 20, w: 9 }],
+    boxCtrl: [1, 7, 13],
+    pads: [{ t: 'dash', c: 1, off: -50, lat: 0.3 }, { t: 'jump', c: 7, off: 15 }, { t: 'dash', c: 13, off: 0, lat: -0.35 }, { t: 'dash', c: 21, off: 0, lat: 0 }]
+  },
+  {
+    name: 'ホームセンター', theme: 'home', desc: '材木と工具の間を走る。ブーストで園芸コーナーを近道',
+    ctrl: [[0, 0, 16], [200, 0, 16], [280, 50, 14], [290, 150, 11], [230, 200, 9], [150, 190, 9], [100, 230, 11], [110, 320, 14], [200, 360, 16], [300, 360, 13],
+      [360, 420, 11], [340, 500, 12], [240, 520, 14], [110, 515, 16], [10, 480, 12], [-40, 550, 11], [-120, 545, 11], [-140, 470, 11], [-80, 420, 12],
+      [-80, 320, 10], [-110, 220, 10], [-100, 120, 13], [-60, 40, 15]].map(([x, z, w]) => [x * 0.85, z * 0.85, w]),
+    cuts: [{ a: 14, b: 18, w: 9 }],
+    boxCtrl: [1, 8, 13],
+    pads: [{ t: 'dash', c: 1, off: 0, lat: -0.3 }, { t: 'jump', c: 8, off: 0 }, { t: 'dash', c: 12, off: 0, lat: 0.3 }, { t: 'jump', c: 20, off: 10 }]
   }
 ];
 
@@ -73,7 +102,7 @@ const COLORS = ['#e53935', '#1e88e5', '#43a047', '#fdd835', '#8e24aa', '#fb8c00'
 const CPU_NAMES = ['特売ハンター', 'カゴ職人', 'レジ打ち名人', '試食マニア', '半額シール', 'エコバッグ',
   'ポイント5倍', '閉店ガラガラ', 'お一人様1点', '冷凍食品', 'カートの鬼', '買い忘れ'];
 const GUARD = new Set(['banana', 'tuna', 'egg']); // 後ろにつけてガードできるアイテム
-const EFF = { spin: 1300, egg: 800, wax: 1600, crash: 700, stop: 2500, dark: 3000, flour: 3500, boost: 1500, giant: 6000, squash: 3000 };
+const EFF = { spin: 1300, egg: 800, wax: 1600, crash: 700, stop: 2500, dark: 3000, flour: 3500, boost: 900, giant: 6000, squash: 3000 };
 
 // =====================================================
 //  コース計算・カートの動き（index.html と同じ処理）
@@ -90,19 +119,21 @@ function crPoint(p0, p1, p2, p3, t) { // centripetal Catmull-Rom
   const B1 = L(A1, A2, t0, t2), B2 = L(A2, A3, t1, t3);
   return L(B1, B2, t1, t2);
 }
-function buildPts(ctrl) {
-  const n = ctrl.length, pts = [];
+function buildPts(ctrl) { // 点列と、それぞれの点の道幅（半分）
+  const n = ctrl.length, pts = [], hw = [];
   for (let i = 0; i < n; i++) {
     const p0 = ctrl[(i - 1 + n) % n], p1 = ctrl[i], p2 = ctrl[(i + 1) % n], p3 = ctrl[(i + 2) % n];
     const steps = Math.max(2, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / 3));
+    const w1 = p1[2] || HALF_W, w2 = p2[2] || HALF_W;
     for (let s = 0; s < steps; s++) {
-      const p = crPoint(p0, p1, p2, p3, s / steps);
+      const t = s / steps, p = crPoint(p0, p1, p2, p3, t);
       pts.push([Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100]);
+      hw.push(Math.round((w1 + (w2 - w1) * t * t * (3 - 2 * t)) * 100) / 100);
     }
   }
-  return pts;
+  return { pts, hw };
 }
-function prepTrack(pts, half) {
+function prepTrack(pts, half, hw) {
   const N = pts.length, tan = [], seg = [], cum = [];
   let L = 0;
   for (let i = 0; i < N; i++) {
@@ -110,7 +141,7 @@ function prepTrack(pts, half) {
     const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1e-3;
     tan.push([dx / l, dz / l]); seg.push(l); cum.push(L); L += l;
   }
-  return { pts, N, tan, seg, cum, L, half };
+  return { pts, N, tan, seg, cum, L, half, hw: hw || pts.map(() => half), cuts: [] };
 }
 function nearest(T, x, z, hint, win) {
   const N = T.N;
@@ -127,14 +158,15 @@ function nearest(T, x, z, hint, win) {
   const a = T.pts[bi], tn = T.tan[bi];
   const px = a[0] + tn[0] * T.seg[bi] * bt, pz = a[1] + tn[1] * T.seg[bi] * bt;
   const lat = (x - px) * (-tn[1]) + (z - pz) * tn[0];
-  return { i: bi, s: T.cum[bi] + T.seg[bi] * bt, lat, tx: tn[0], tz: tn[1] };
+  const hw = T.hw[bi] + (T.hw[(bi + 1) % N] - T.hw[bi]) * bt; // ここの道幅（半分）
+  return { i: bi, s: T.cum[bi] + T.seg[bi] * bt, lat, tx: tn[0], tz: tn[1], hw };
 }
 function pointAtS(T, s) {
   s = ((s % T.L) + T.L) % T.L;
   let i = 0;
   while (i < T.N - 1 && T.cum[i + 1] <= s) i++;
   const t = (s - T.cum[i]) / T.seg[i], a = T.pts[i], tn = T.tan[i];
-  return { x: a[0] + tn[0] * T.seg[i] * t, z: a[1] + tn[1] * T.seg[i] * t, i, tx: tn[0], tz: tn[1] };
+  return { x: a[0] + tn[0] * T.seg[i] * t, z: a[1] + tn[1] * T.seg[i] * t, i, tx: tn[0], tz: tn[1], hw: T.hw[i] + (T.hw[(i + 1) % T.N] - T.hw[i]) * t };
 }
 function angDiff(a, b) {
   let d = a - b;
@@ -146,11 +178,13 @@ function stepKart(k, inp, dt, now) {
   const st = k.st, base = 40 * (k.skill || 1);
   let maxV = base, accel = 24, grip = 1;
   let thr = inp.throttle, steer = inp.steer;
-  if (now < st.boost) { maxV *= 1.5; thr = 1; accel = 70; }
+  if (now < st.boost) { maxV *= 1.3; thr = 1; accel = 45; } // コーラ（前より弱く短く）
   else if (now < st.mt) { maxV *= st.mtP || 1.12; thr = 1; accel = 34; } // ミニターボ・ダッシュ板
   if (now < st.giant) { maxV = Math.max(maxV, base * 1.5); accel = Math.max(accel, 40); } // 業務用カートは1.5倍
   if (now < st.dark) maxV *= 0.7;
   if (now < st.squash) { maxV *= 0.55; accel *= 0.6; } // ぺちゃんこ
+  const boosting = now < st.boost || now < st.giant || (now < st.mt && (st.mtP || 1) >= 1.2); // コーラ・業務用・ダッシュ板・スタートダッシュ
+  if (k.offroad && !boosting) maxV *= 0.17; // 近道の床はふつうだと遅い（ブースト中は平気）
   const stun = now < st.spin || now < st.stop;
   const gliding = k.glide && ((k.y || 0) > 0 || (k.vy || 0) > 0); // グライダー中はスピードが落ちない（谷に落ちないように）
   if (stun) { thr = 0; steer = 0; if (!gliding) k.v *= Math.pow(0.12, dt); }
@@ -181,7 +215,7 @@ function stepKart(k, inp, dt, now) {
   else if (thr < 0) { if (k.v > 0) k.v -= 50 * dt * -thr; else k.v -= 16 * dt * -thr; }
   else k.v -= Math.sign(k.v) * Math.min(Math.abs(k.v), 9 * dt);
   if (gliding) maxV = Math.max(maxV, 32);
-  if (k.v > maxV) k.v = Math.max(maxV, k.v - 35 * dt);
+  if (k.v > maxV) k.v = Math.max(maxV, k.v - (k.offroad && !boosting ? 60 : 35) * dt);
   if (k.v < -14) k.v = -14;
   if (k.mh == null) k.mh = k.h;
   if (k.da == null) k.da = 0;
@@ -223,11 +257,35 @@ function stepKart(k, inp, dt, now) {
     }
   }
 }
+function cutDist(x, z, c) { // 近道の通路（線）までの距離
+  const dx = c.bx - c.ax, dz = c.bz - c.az, l2 = dx * dx + dz * dz || 1;
+  let t = ((x - c.ax) * dx + (z - c.az) * dz) / l2;
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  const px = c.ax + dx * t, pz = c.az + dz * t;
+  return { d: Math.hypot(x - px, z - pz), px, pz };
+}
 function clampWall(k, T, dt) {
-  const nr = nearest(T, k.x, k.z, k.seg, 20);
+  let nr = nearest(T, k.x, k.z, k.seg, 20);
+  const r = 1.6 * (k.scale || 1);
+  let cut = null;
+  for (const c of T.cuts || []) { const cd = cutDist(k.x, k.z, c); if (cd.d < c.w + 3) { cut = { c, cd }; break; } }
+  if (cut || Math.abs(nr.lat) > nr.hw + 4) { // 近道の中では、コース全体から一番近い所をさがす
+    const g = nearest(T, k.x, k.z, null);
+    if (Math.abs(g.lat) < Math.abs(nr.lat)) nr = g;
+  }
   k.seg = nr.i;
-  const lim = T.half - 1.6 * (k.scale || 1);
+  k.offroad = false;
+  const lim = nr.hw - r;
   if (Math.abs(nr.lat) > lim) {
+    const overMain = Math.abs(nr.lat) - lim, overCut = cut ? cut.cd.d - (cut.c.w - r) : 1e9;
+    if (overCut <= 0) { k.offroad = Math.abs(nr.lat) > nr.hw - 0.5; return nr; } // 近道の通路の中（ふつうは遅い床）
+    if (overCut < overMain) { // 近道の通路のかべ
+      const cd = cut.cd, f = overCut / (cd.d || 1);
+      k.x -= (k.x - cd.px) * f; k.z -= (k.z - cd.pz) * f;
+      k.v *= Math.max(0, 1 - 1.5 * dt);
+      k.offroad = true;
+      return nr;
+    }
     const sg = Math.sign(nr.lat), nx = -nr.tz, nz = nr.tx, over = nr.lat - sg * lim;
     k.x -= nx * over; k.z -= nz * over;
     const into = (Math.sin(k.mh) * nx + Math.cos(k.mh) * nz) * sg * (k.v < 0 ? -1 : 1);
@@ -322,11 +380,14 @@ function basePt(T, s, extra) {
 }
 function buildPads(def, T) {
   const out = [];
-  for (const p of def.pads || []) {
-    if (p.t === 'dash') out.push(basePt(T, p.s, { type: 'dash', lat: (p.lat || 0) * T.half, w: 7, l: 7 }));
-    if (p.t === 'jump') out.push(basePt(T, p.s, { type: 'jump', lat: 0, w: T.half * 2 + 2, l: 5 }));
+  for (const p0 of def.pads || []) {
+    const p = Object.assign({}, p0);
+    if (p.c != null) p.s = nearest(T, def.ctrl[p.c][0], def.ctrl[p.c][1], null).s + (p.off || 0); // 制御点からの距離で指定
+    const hw = pointAtS(T, p.s).hw;
+    if (p.t === 'dash') out.push(basePt(T, p.s, { type: 'dash', lat: (p.lat || 0) * hw, w: Math.min(7, hw), l: 7 }));
+    if (p.t === 'jump') out.push(basePt(T, p.s, { type: 'jump', lat: 0, w: hw * 2 + 2, l: 5 }));
     if (p.t === 'glide') {
-      out.push(basePt(T, p.s, { type: 'glide', lat: 0, w: T.half * 2 + 2, l: 6 }));
+      out.push(basePt(T, p.s, { type: 'glide', lat: 0, w: hw * 2 + 2, l: 6 }));
       out.push(basePt(T, p.s + 9, { type: 'gap', lat: 0, len: p.gap }));
     }
   }
@@ -343,10 +404,10 @@ function buildFruits(T, zones, pads, boxS) {
   let k = 0;
   for (let s = 35; s < T.L - 30; s += 62) {
     if (bad(s) || bad(s + 15)) continue;
-    const row = k % 2 === 0, lat0 = [-0.45, 0, 0.45][k % 3] * T.half;
+    const row = k % 2 === 0, hw = pointAtS(T, s).hw, lat0 = [-0.45, 0, 0.45][k % 3] * hw;
     k++;
     for (let i = 0; i < 4; i++) {
-      const ss = row ? s : s + i * 4.5, lat = row ? (-0.45 + i * 0.3) * T.half : lat0, p = pointAtS(T, ss);
+      const ss = row ? s : s + i * 4.5, lat = row ? (-0.45 + i * 0.3) * hw : lat0, p = pointAtS(T, ss);
       out.push({ x: +(p.x - p.tz * lat).toFixed(2), z: +(p.z + p.tx * lat).toFixed(2), active: true, respawn: 0 });
     }
   }
@@ -551,7 +612,12 @@ function newAI() {
 
 function startRace(room) {
   const def = MAPS[room.map];
-  const T = prepTrack(buildPts(def.ctrl), HALF_W);
+  const B = buildPts(def.ctrl), T = prepTrack(B.pts, HALF_W, B.hw);
+  T.cuts = (def.cuts || []).map(c => { // 近道の通路（コースの2か所を結ぶ）
+    const a = nearest(T, def.ctrl[c.a][0], def.ctrl[c.a][1], null), b = nearest(T, def.ctrl[c.b][0], def.ctrl[c.b][1], null);
+    const pa = pointAtS(T, a.s), pb = pointAtS(T, b.s);
+    return { ax: +pa.x.toFixed(2), az: +pa.z.toFixed(2), bx: +pb.x.toFixed(2), bz: +pb.z.toFixed(2), w: c.w, sa: a.s, sb: b.s };
+  });
   const GM = buildGimmicks(def, T), pads = buildPads(def, T);
   const R = {
     code: room.code, T, gims: GM.gims, zones: GM.zones, pads, fruits: [], gStats: {}, racers: [], objs: [], boxes: [], events: [], oid: 0,
@@ -569,7 +635,7 @@ function startRace(room) {
     const row = Math.floor(gi / 2), col = gi % 2;
     const back = 6 + row * 6.5 + (col ? 3 : 0);
     const p = pointAtS(T, T.L - back);
-    const lat = (col ? 0.35 : -0.35) * T.half;
+    const lat = (col ? 0.35 : -0.35) * p.hw;
     const h = Math.atan2(p.tx, p.tz);
     const hi = humans.findIndex(([sid]) => sid === d.id);
     const ci = hi >= 0 ? hi : humans.length + gi; // プレイヤーには赤・青・緑…の目立つ色
@@ -590,11 +656,11 @@ function startRace(room) {
   R.fruits = buildFruits(T, R.zones, pads, boxS);
   boxS.forEach(bs => {
     const p = pointAtS(T, bs);
-    [-0.6, -0.3, 0, 0.3, 0.6].forEach(l => R.boxes.push({ x: p.x - p.tz * l * T.half, z: p.z + p.tx * l * T.half, active: true, respawn: 0 }));
+    [-0.6, -0.3, 0, 0.3, 0.6].forEach(l => R.boxes.push({ x: p.x - p.tz * l * p.hw, z: p.z + p.tx * l * p.hw, active: true, respawn: 0 }));
   });
   room.race = R;
   io.to(room.code).emit('race', {
-    pts: T.pts, half: T.half, theme: def.theme, mapName: def.name, laps: LAPS, countdown: R.startAt - Date.now(),
+    pts: T.pts, half: T.half, hw: T.hw, cuts: T.cuts, theme: def.theme, mapName: def.name, laps: LAPS, countdown: R.startAt - Date.now(),
     gims: R.gims, zones: R.zones, pads: R.pads, fruits: R.fruits.map(f => [f.x, f.z]),
     boxes: R.boxes.map(b => [b.x, b.z]),
     racers: R.racers.map(r => ({ id: r.id, name: r.name, color: r.color, cpu: r.cpu, x: r.x, z: r.z, h: r.h, seg: r.seg, skin: r.skin }))
@@ -823,12 +889,13 @@ function aiStep(r, R, now, dt) {
   let lane = aiGimmickLane(r, R, now - R.startAt);
   if (lane == null && ai.dashy) { // ダッシュ板をねらうCPUもいる
     const dp = R.pads.find(p => p.type === 'dash' && wrapS(T, p.s - r.lastS) > 3 && wrapS(T, p.s - r.lastS) < 45);
-    if (dp) lane = dp.lat / T.half;
+    if (dp) lane = dp.lat / pointAtS(T, dp.s).hw;
   }
   const useLane = lane == null ? ai.lane : lane;
   const look = lane == null ? 6 + Math.floor(Math.abs(r.v) / 7) : 3 + Math.floor(Math.abs(r.v) / 10); // ギミックの近くでは近くを見る
   const j = (r.seg + look) % T.N, p = T.pts[j], tn = T.tan[j];
-  const tx = p[0] - tn[1] * useLane * T.half, tz = p[1] + tn[0] * useLane * T.half;
+  const hwj = T.hw[j] - 1; // その場所の道幅に合わせてねらう
+  const tx = p[0] - tn[1] * useLane * hwj, tz = p[1] + tn[0] * useLane * hwj;
   const want = Math.atan2(tx - r.x, tz - r.z);
   let steer = Math.max(-1, Math.min(1, -angDiff(want, r.h) * 2.5));
   if (now < r.st.flour) steer += Math.sin(now / 140 + ai.seed) * 0.7;
@@ -967,7 +1034,7 @@ function updateObjs(R, now, dt) {
       o.x += o.vx * dt; o.z += o.vz * dt;
       const nr = nearest(T, o.x, o.z, o.seg, 20);
       o.seg = nr.i;
-      const lim = T.half - 1;
+      const lim = nr.hw - 1;
       if (Math.abs(nr.lat) > lim) {
         const nx = -nr.tz, nz = nr.tx, sg = Math.sign(nr.lat), over = nr.lat - sg * lim;
         o.x -= nx * over; o.z -= nz * over;
@@ -1041,20 +1108,22 @@ function tickRace(room) {
     for (let i = 0; i < racers.length; i++) for (let j = i + 1; j < racers.length; j++) {
       const a = racers[i], b = racers[j];
       const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz), md = a.rad + b.rad;
+      // 業務用カートは触れただけでぺちゃんこ（押し出す前に、少し広めに判定）
+      if (d < md + 1.5 && Math.abs((a.y || 0) - (b.y || 0)) <= 2.5) {
+        if (a.scale > 1 && b.scale === 1) crush(R, a, b);
+        if (b.scale > 1 && a.scale === 1) crush(R, b, a);
+      }
       if (d > 0.001 && d < md) {
         const o = (md - d) / d;
         const aw = a.cpu ? (b.cpu ? 0.5 : 1) : 0, bw = b.cpu ? (a.cpu ? 0.5 : 1) : 0;
         a.x -= dx * o * aw; a.z -= dz * o * aw; b.x += dx * o * bw; b.z += dz * o * bw;
-        if (Math.abs((a.y || 0) - (b.y || 0)) > 2) continue;
-        if (a.scale > 1 && b.scale === 1) crush(R, a, b);
-        if (b.scale > 1 && a.scale === 1) crush(R, b, a);
       }
     }
     updateObjs(R, now, dt);
     for (const b of R.boxes) {
       if (!b.active) { if (now >= b.respawn) b.active = true; else continue; }
       for (const r of racers) {
-        if (Math.hypot(r.x - b.x, r.z - b.z) < r.rad + 1.6) {
+        if (Math.hypot(r.x - b.x, r.z - b.z) < r.rad + 2.2) { // 当たりやすく（画面の箱と合わせる）
           b.active = false; b.respawn = now + 2500;
           if (cap(r) < 2) r.pending.push({ type: rollItem(R, r), at: now + 1000 });
           break;
@@ -1323,7 +1392,11 @@ io.on('connection', socket => {
     r.y = Number.isFinite(d.y) ? Math.max(0, Math.min(40, d.y)) : 0;
     r.mh = Number.isFinite(d.m) ? d.m : d.h; // 進んでいる向き（ドリフト中は車体の向きとちがう）
     r.cf = (d.cf | 0) & (1 | 4 | 16 | 128 | 256 | 512 | 1024 | 2048 | 8192); // スピン・ドリフト・ブースト・店員・グライダーの表示用
-    const nr = nearest(R.T, r.x, r.z, r.seg, 30);
+    let nr = nearest(R.T, r.x, r.z, r.seg, 30);
+    if (Math.abs(nr.lat) > nr.hw + 3 || R.T.cuts.some(c => cutDist(r.x, r.z, c).d < c.w + 3)) { // 近道の中
+      const g = nearest(R.T, r.x, r.z, null);
+      if (Math.abs(g.lat) < Math.abs(nr.lat)) nr = g;
+    }
     r.seg = nr.i;
     updateProgress(r, R.T, nr);
   });
@@ -1348,4 +1421,4 @@ io.on('connection', socket => {
 if (require.main === module) {
   dbInit().then(() => server.listen(PORT, () => console.log('スーパー買い物カート server on ' + PORT)));
 }
-module.exports = { DB, dbInit, flush, CATALOG, rollItem, MAPS, buildPts, prepTrack, nearest, pointAtS, rooms, startRace, tickRace, aiStep, newAI, useItem, attachItem, io, server };
+module.exports = { stepKart, clampWall, DB, dbInit, flush, CATALOG, rollItem, MAPS, buildPts, prepTrack, nearest, pointAtS, rooms, startRace, tickRace, aiStep, newAI, useItem, attachItem, io, server };
