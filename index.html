@@ -54,11 +54,11 @@
   .box h2 { margin: 0 0 6px; color: #c62828; font-weight: 900; }
   .sub { color: #777; font-size: 14px; margin-bottom: 12px; }
   .cards { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; margin: 10px 0 16px; }
-  .card { width: 230px; border-radius: 16px; padding: 14px; background: #f5f5f5; border: 4px solid transparent; cursor: pointer; text-align: center; transition: transform .12s; }
+  .card { width: 178px; border-radius: 14px; padding: 8px 10px; background: #f5f5f5; border: 4px solid transparent; cursor: pointer; text-align: center; transition: transform .12s; }
   .card:hover { transform: translateY(-3px); }
-  .card .ic { font-size: 50px; }
-  .card .nm { font-weight: 900; font-size: 18px; margin: 4px 0; }
-  .card .ds { font-size: 13px; color: #666; }
+  .card .ic { font-size: 34px; }
+  .card .nm { font-weight: 900; font-size: 15px; margin: 2px 0; }
+  .card .ds { font-size: 11.5px; color: #666; line-height: 1.35; }
   .card.sel { border-color: #e53935; background: #fff3f2; }
   .card.dis { cursor: default; } .card.dis:hover { transform: none; }
   #lbCode { background: #333; color: #ffd600; padding: 2px 14px; border-radius: 8px; letter-spacing: 6px; font-size: 32px; }
@@ -183,8 +183,8 @@
   #banner { position: absolute; left: 0; right: 0; top: 27%; text-align: center; font-size: 62px; font-weight: 900; color: #ffd600;
     -webkit-text-stroke: 4px #4a2a00; paint-order: stroke fill; text-shadow: 0 7px 0 #4a2a00; opacity: 0; transform: scale(.6); transition: opacity .2s, transform .25s; }
   #banner.show { opacity: 1; transform: scale(1); }
-  #msgs { position: absolute; left: 50%; top: 150px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; }
-  .msg { background: rgba(10,14,24,.78); padding: 6px 18px; border-radius: 14px; font-size: 18px; font-weight: 900; animation: pop .25s; border: 2px solid rgba(255,255,255,.2); transition: opacity .4s; }
+  #msgs { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; max-width: 38vw; }
+  .msg { background: rgba(10,14,24,.62); padding: 3px 12px; border-radius: 10px; font-size: 13px; font-weight: 800; animation: pop .25s; transition: opacity .4s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 38vw; }
   .msg.me { background: rgba(21,101,192,.92); }
   .msg.staff { background: rgba(46,125,50,.95); }
   @keyframes pop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
@@ -192,7 +192,7 @@
   #wrong { position: absolute; left: 50%; top: 50%; transform: translateX(-50%); background: #ffd600; color: #b71c1c; padding: 8px 26px; border-radius: 14px; font-weight: 900; font-size: 34px;
     border: 4px solid #b71c1c; animation: blink .5s infinite alternate; }
   @keyframes blink { from { opacity: 1; } to { opacity: .55; } }
-  #remain { position: absolute; left: 50%; bottom: 150px; transform: translateX(-50%); font-size: 24px; font-weight: 900; }
+  #remain { position: absolute; left: 50%; bottom: 128px; transform: translateX(-50%); font-size: 24px; font-weight: 900; }
   #hint { position: absolute; left: 16px; bottom: 14px; font-size: 13px; padding: 7px 12px; line-height: 1.9; transition: opacity 1s; }
   .ov { position: fixed; inset: 0; pointer-events: none; z-index: 4; opacity: 0; transition: opacity .25s; }
   #ovSpeed { z-index: 3; background: repeating-conic-gradient(from 0deg at 50% 56%, rgba(255,255,255,0) 0deg 4deg, rgba(255,255,255,.5) 4.3deg 4.7deg);
@@ -407,13 +407,16 @@ const MAP_INFO = [
   { name: '屋上駐車場', desc: '夕焼けの屋上。長い直線とヘアピン', ic: '🅿️' },
   { name: '巨大倉庫', desc: '段ボールだらけの薄暗い倉庫。急カーブ多め', ic: '📦' },
   { name: '冷凍食品コーナー', desc: '小人サイズ！ 交互に開く冷凍ケースの扉とアイスバーン', ic: '❄️' },
-  { name: '青果売り場', desc: '小人サイズ！ 転がる巨大オレンジとブロッコリーの森', ic: '🍊' }
+  { name: '青果売り場', desc: '小人サイズ！ 転がる巨大オレンジとブロッコリーの森', ic: '🍊' },
+  { name: 'お菓子売り場', desc: 'せまい通路と広い広場。ブーストでポップコーンの近道へ', ic: '🍭' },
+  { name: 'フードコート', desc: '広場とせまい屋台通り。ブーストで客席の間をつっきれ', ic: '🍜' },
+  { name: 'ホームセンター', desc: '材木と工具の間を走る。ブーストで園芸コーナーを近道', ic: '🔨' }
 ];
 
 // =====================================================
 //  コース計算・カートの動き（server.js と同じ処理）
 // =====================================================
-function prepTrack(pts, half) {
+function prepTrack(pts, half, hw) {
   const N = pts.length, tan = [], seg = [], cum = [];
   let L = 0;
   for (let i = 0; i < N; i++) {
@@ -421,7 +424,7 @@ function prepTrack(pts, half) {
     const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1e-3;
     tan.push([dx / l, dz / l]); seg.push(l); cum.push(L); L += l;
   }
-  return { pts, N, tan, seg, cum, L, half };
+  return { pts, N, tan, seg, cum, L, half, hw: hw || pts.map(() => half), cuts: [] };
 }
 function nearest(T, x, z, hint, win) {
   const N = T.N;
@@ -438,14 +441,15 @@ function nearest(T, x, z, hint, win) {
   const a = T.pts[bi], tn = T.tan[bi];
   const px = a[0] + tn[0] * T.seg[bi] * bt, pz = a[1] + tn[1] * T.seg[bi] * bt;
   const lat = (x - px) * (-tn[1]) + (z - pz) * tn[0];
-  return { i: bi, s: T.cum[bi] + T.seg[bi] * bt, lat, tx: tn[0], tz: tn[1] };
+  const hw = T.hw[bi] + (T.hw[(bi + 1) % N] - T.hw[bi]) * bt; // ここの道幅（半分）
+  return { i: bi, s: T.cum[bi] + T.seg[bi] * bt, lat, tx: tn[0], tz: tn[1], hw };
 }
 function pointAtS(T, s) {
   s = ((s % T.L) + T.L) % T.L;
   let i = 0;
   while (i < T.N - 1 && T.cum[i + 1] <= s) i++;
   const t = (s - T.cum[i]) / T.seg[i], a = T.pts[i], tn = T.tan[i];
-  return { x: a[0] + tn[0] * T.seg[i] * t, z: a[1] + tn[1] * T.seg[i] * t, i, tx: tn[0], tz: tn[1] };
+  return { x: a[0] + tn[0] * T.seg[i] * t, z: a[1] + tn[1] * T.seg[i] * t, i, tx: tn[0], tz: tn[1], hw: T.hw[i] + (T.hw[(i + 1) % T.N] - T.hw[i]) * t };
 }
 function angDiff(a, b) {
   let d = a - b;
@@ -457,11 +461,13 @@ function stepKart(k, inp, dt, now) {
   const st = k.st, base = 40 * (k.skill || 1);
   let maxV = base, accel = 24, grip = 1;
   let thr = inp.throttle, steer = inp.steer;
-  if (now < st.boost) { maxV *= 1.5; thr = 1; accel = 70; }
+  if (now < st.boost) { maxV *= 1.3; thr = 1; accel = 45; } // コーラ（前より弱く短く）
   else if (now < st.mt) { maxV *= st.mtP || 1.12; thr = 1; accel = 34; } // ミニターボ・ダッシュ板
   if (now < st.giant) { maxV = Math.max(maxV, base * 1.5); accel = Math.max(accel, 40); } // 業務用カートは1.5倍
   if (now < st.dark) maxV *= 0.7;
   if (now < st.squash) { maxV *= 0.55; accel *= 0.6; } // ぺちゃんこ
+  const boosting = now < st.boost || now < st.giant || (now < st.mt && (st.mtP || 1) >= 1.2); // コーラ・業務用・ダッシュ板・スタートダッシュ
+  if (k.offroad && !boosting) maxV *= 0.17; // 近道の床はふつうだと遅い（ブースト中は平気）
   const stun = now < st.spin || now < st.stop;
   const gliding = k.glide && ((k.y || 0) > 0 || (k.vy || 0) > 0); // グライダー中はスピードが落ちない（谷に落ちないように）
   if (stun) { thr = 0; steer = 0; if (!gliding) k.v *= Math.pow(0.12, dt); }
@@ -492,7 +498,7 @@ function stepKart(k, inp, dt, now) {
   else if (thr < 0) { if (k.v > 0) k.v -= 50 * dt * -thr; else k.v -= 16 * dt * -thr; }
   else k.v -= Math.sign(k.v) * Math.min(Math.abs(k.v), 9 * dt);
   if (gliding) maxV = Math.max(maxV, 32);
-  if (k.v > maxV) k.v = Math.max(maxV, k.v - 35 * dt);
+  if (k.v > maxV) k.v = Math.max(maxV, k.v - (k.offroad && !boosting ? 60 : 35) * dt);
   if (k.v < -14) k.v = -14;
   if (k.mh == null) k.mh = k.h;
   if (k.da == null) k.da = 0;
@@ -534,11 +540,35 @@ function stepKart(k, inp, dt, now) {
     }
   }
 }
+function cutDist(x, z, c) { // 近道の通路（線）までの距離
+  const dx = c.bx - c.ax, dz = c.bz - c.az, l2 = dx * dx + dz * dz || 1;
+  let t = ((x - c.ax) * dx + (z - c.az) * dz) / l2;
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  const px = c.ax + dx * t, pz = c.az + dz * t;
+  return { d: Math.hypot(x - px, z - pz), px, pz };
+}
 function clampWall(k, T, dt) {
-  const nr = nearest(T, k.x, k.z, k.seg, 20);
+  let nr = nearest(T, k.x, k.z, k.seg, 20);
+  const r = 1.6 * (k.scale || 1);
+  let cut = null;
+  for (const c of T.cuts || []) { const cd = cutDist(k.x, k.z, c); if (cd.d < c.w + 3) { cut = { c, cd }; break; } }
+  if (cut || Math.abs(nr.lat) > nr.hw + 4) { // 近道の中では、コース全体から一番近い所をさがす
+    const g = nearest(T, k.x, k.z, null);
+    if (Math.abs(g.lat) < Math.abs(nr.lat)) nr = g;
+  }
   k.seg = nr.i;
-  const lim = T.half - 1.6 * (k.scale || 1);
+  k.offroad = false;
+  const lim = nr.hw - r;
   if (Math.abs(nr.lat) > lim) {
+    const overMain = Math.abs(nr.lat) - lim, overCut = cut ? cut.cd.d - (cut.c.w - r) : 1e9;
+    if (overCut <= 0) { k.offroad = Math.abs(nr.lat) > nr.hw - 0.5; return nr; } // 近道の通路の中（ふつうは遅い床）
+    if (overCut < overMain) { // 近道の通路のかべ
+      const cd = cut.cd, f = overCut / (cd.d || 1);
+      k.x -= (k.x - cd.px) * f; k.z -= (k.z - cd.pz) * f;
+      k.v *= Math.max(0, 1 - 1.5 * dt);
+      k.offroad = true;
+      return nr;
+    }
     const sg = Math.sign(nr.lat), nx = -nr.tz, nz = nr.tx, over = nr.lat - sg * lim;
     k.x -= nx * over; k.z -= nz * over;
     const into = (Math.sin(k.mh) * nx + Math.cos(k.mh) * nz) * sg * (k.v < 0 ? -1 : 1);
@@ -1157,10 +1187,10 @@ function avgN(T, i) {
   tx /= l; tz /= l;
   return [-tz, tx, tx, tz];
 }
-function ribbon(T, o0, o1, y, mat, vScale) {
+function ribbon(T, f0, f1, y, mat, vScale) { // f0, f1: その点の道幅（半分）→ 横の位置
   const N = T.N, pos = new Float32Array((N + 1) * 6), uv = new Float32Array((N + 1) * 4), idx = [];
   for (let k = 0; k <= N; k++) {
-    const i = k % N, [nx, nz] = avgN(T, i), p = T.pts[i], s = k === N ? T.L : T.cum[i];
+    const i = k % N, [nx, nz] = avgN(T, i), p = T.pts[i], s = k === N ? T.L : T.cum[i], o0 = f0(T.hw[i]), o1 = f1(T.hw[i]);
     pos.set([p[0] + nx * o0, y, p[1] + nz * o0, p[0] + nx * o1, y, p[1] + nz * o1], k * 6);
     uv.set([0, s / vScale, 1, s / vScale], k * 4);
     if (k < N && !(inGapS(T.cum[i], 0) && inGapS(T.cum[(i + 1) % N], 0))) { const a = k * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } // 谷には床がない
@@ -1185,9 +1215,11 @@ function edge(T, spacing, offset, sides = [-1, 1], clear = 1) {
     acc = 0;
     const [nx, nz, tx, tz] = avgN(T, i), p = T.pts[i];
     if (inGapS(T.cum[i], 8)) continue; // 谷のまわりには置かない
+    const off = offset === 0 ? 0 : T.hw[i] + (offset - T.half); // その場所の道幅に合わせる
     for (const s of sides) {
-      const x = p[0] + nx * s * offset, z = p[1] + nz * s * offset;
-      if (clear > -50 && Math.abs(nearest(T, x, z, null).lat) < T.half + clear) continue; // ほかの部分のコースをふさがない
+      const x = p[0] + nx * s * off, z = p[1] + nz * s * off;
+      if (clear > -50) { const q = nearest(T, x, z, null); if (Math.abs(q.lat) < q.hw + clear) continue; } // ほかの部分のコースをふさがない
+      if ((T.cuts || []).some(c => cutDist(x, z, c).d < c.w + 4)) continue; // 近道の通路をふさがない
       out.push({ x, z, rot: Math.atan2(tx, tz), side: s, nx: nx * s, nz: nz * s, tx, tz, i });
     }
   }
@@ -1259,7 +1291,8 @@ function chevrons(W, T, colA, colB) {
     const j = (i + 6) % T.N, [nx, nz, tx, tz] = avgN(T, j), p = T.pts[j];
     if (inGapS(T.cum[j], 6)) continue;
     const right = cr > 0, out = right ? -1 : 1; // 右に曲がるなら外側は左
-    const off = T.half + 0.6;
+    const off = T.hw[j] + 0.6;
+    if ((T.cuts || []).some(c => cutDist(p[0], p[1], c).d < c.w + 8)) continue;
     lists[right ? 1 : 0].push({ x: p[0] + nx * out * off, y: 1.6, z: p[1] + nz * out * off, ry: Math.atan2(-tx, -tz) });
   }
   lists.forEach((l, k) => { if (l.length) W.add(inst(gm, mats[k], l, false)); });
@@ -1682,6 +1715,155 @@ THEMES.veggie = {
   }
 };
 
+// ---------- 新しいステージの見た目 ----------
+const stripeCyl = (c1, c2) => keep(ctex(32, 64, (g, w, h) => { for (let y = -h; y < h * 2; y += 16) { g.fillStyle = c1; g.beginPath(); g.moveTo(0, y); g.lineTo(w, y + 12); g.lineTo(w, y + 20); g.lineTo(0, y + 8); g.fill(); } }, true));
+const swirlTex = c => ctex(128, 128, (g, w, h) => {
+  g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = c; g.lineWidth = 9; g.beginPath();
+  for (let a = 0; a < Math.PI * 10; a += 0.1) { const r = a * 2; g.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); }
+  g.stroke();
+});
+THEMES.candy = {
+  bg: 0xfff0f5, fog: [0xfff0f5, 170, 640], hemi: 0.85, sun: 1.25, env: 0.75, vScale: 24, roadRough: 0.3, gRough: 0.35,
+  road: () => ctex(256, 256, (g, w, h) => {
+    g.fillStyle = '#fde4ef'; g.fillRect(0, 0, w, h);
+    noise(g, w, h, ['#ff80ab', '#80d8ff', '#ffff8d', '#b9f6ca'], 220, 3);
+    g.strokeStyle = '#f8bbd0'; g.lineWidth = 4;
+    for (let i = 0; i <= 4; i++) { g.beginPath(); g.moveTo(i * 64, 0); g.lineTo(i * 64, h); g.stroke(); g.beginPath(); g.moveTo(0, i * 64); g.lineTo(w, i * 64); g.stroke(); }
+  }, true),
+  ground: () => ctex(128, 128, (g, w, h) => { for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) { g.fillStyle = (x + y) % 2 ? '#fce4ec' : '#ffffff'; g.fillRect(x * 64, y * 64, 64, 64); } }, true), gScale: 12,
+  curb: ['#ff4081', '#ffffff'], chev: ['#ffffff', '#ff4081'],
+  offName: 'ポップコーンの床',
+  offTex: () => ctex(128, 128, (g, w, h) => {
+    g.fillStyle = '#fff3d6'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 90; i++) { g.fillStyle = pick(['#ffffff', '#ffe082', '#fff8e1', '#ffd54f']); g.beginPath(); g.arc(Math.random() * w, Math.random() * h, 3 + Math.random() * 5, 0, Math.PI * 2); g.fill(); }
+  }, true),
+  decor(W, T) {
+    const sh = edge(T, 6.8, T.half + 2.6);
+    const pastel = ['#f8bbd0', '#b3e5fc', '#fff9c4', '#c8e6c9', '#e1bee7'];
+    W.add(inst(new THREE.BoxGeometry(2.6, 4.6, 6.6), new THREE.MeshStandardMaterial({ roughness: 0.45 }), sh.map((p, i) => ({ x: p.x, y: 2.3, z: p.z, ry: p.rot, c: pastel[i % pastel.length] }))));
+    const prods = [], jars = [];
+    for (const p of sh) for (const ly of [0.45, 1.85, 3.25]) for (const al of [-2.5, -1.25, 0, 1.25, 2.5]) {
+      if (Math.random() < 0.1) continue;
+      const x = p.x - p.nx * 1.05 + p.tx * al, z = p.z - p.nz * 1.05 + p.tz * al, c = pick(['#e91e63', '#ff9800', '#ffeb3b', '#4caf50', '#03a9f4', '#9c27b0', '#795548']);
+      if (Math.random() < 0.45) jars.push({ x, y: ly + 0.55, z, c }); else prods.push({ x, y: ly + 0.5, z, ry: p.rot, c, sy: 0.8 + Math.random() * 0.4 });
+    }
+    W.add(inst(new THREE.BoxGeometry(0.85, 1.0, 1.1), new THREE.MeshStandardMaterial({ roughness: 0.4 }), prods, false));
+    W.add(inst(new THREE.CylinderGeometry(0.4, 0.4, 1.0, 12), new THREE.MeshStandardMaterial({ roughness: 0.1, transparent: true, opacity: 0.85 }), jars, false));
+    // 巨大ペロペロキャンディ
+    const lol = edge(T, 55, T.half + 9, [-1, 1], 4);
+    W.add(inst(new THREE.CylinderGeometry(0.35, 0.35, 10, 8), M.white, lol.map(p => ({ x: p.x, y: 5, z: p.z }))));
+    ['#e91e63', '#2196f3', '#ff9800'].forEach((c, k) => {
+      const list = lol.filter((p, i) => i % 3 === k).map(p => ({ x: p.x, y: 11, z: p.z, ry: p.rot + Math.PI / 2 }));
+      if (list.length) W.add(inst(new THREE.CylinderGeometry(3.2, 3.2, 0.8, 28).rotateZ(Math.PI / 2), new THREE.MeshStandardMaterial({ map: swirlTex(c), roughness: 0.2 }), list));
+    });
+    // キャンディケインの柱
+    const cane = edge(T, 40, T.half + 4.5, [-1, 1], 3);
+    const ct = stripeCyl('#e53935'); ct.repeat.set(1, 3);
+    W.add(inst(new THREE.CylinderGeometry(0.5, 0.5, 8, 12), new THREE.MeshStandardMaterial({ map: ct, roughness: 0.3 }), cane.map(p => ({ x: p.x, y: 4, z: p.z }))));
+    W.add(inst(new THREE.TorusGeometry(1.1, 0.5, 8, 16, Math.PI), new THREE.MeshStandardMaterial({ color: 0xe53935, roughness: 0.3 }), cane.map(p => ({ x: p.x + p.tx * 1.1, y: 8, z: p.z + p.tz * 1.1, ry: p.rot + Math.PI / 2 })), false));
+  }
+};
+const STALLS = ['🍜 ラーメン', '🍔 バーガー', '🐙 たこ焼き', '🍦 ソフトクリーム', '🍛 カレー', '🥞 クレープ'];
+THEMES.food = {
+  bg: 0xfdf1e4, fog: [0xfdf1e4, 170, 640], hemi: 0.85, sun: 1.3, env: 0.7, vScale: 20, roadRough: 0.3, gRough: 0.6,
+  road: () => ctex(256, 256, (g, w, h) => {
+    g.fillStyle = '#efe2cf'; g.fillRect(0, 0, w, h);
+    noise(g, w, h, ['#e6d6bf', '#f6ecdd'], 900, 3);
+    g.strokeStyle = '#cdb898'; g.lineWidth = 4;
+    for (let i = 0; i <= 2; i++) { g.beginPath(); g.moveTo(i * 128, 0); g.lineTo(i * 128, h); g.stroke(); g.beginPath(); g.moveTo(0, i * 128); g.lineTo(w, i * 128); g.stroke(); }
+  }, true),
+  ground: () => ctex(256, 256, (g, w, h) => {
+    for (let y = 0; y < h; y += 32) { g.fillStyle = (y / 32) % 2 ? '#c49a6c' : '#d2a979'; g.fillRect(0, y, w, 30); g.fillStyle = '#9c7650'; g.fillRect(0, y + 30, w, 2); }
+  }, true), gScale: 18,
+  curb: ['#795548', '#ffe0b2'], chev: ['#fff8e1', '#6d4c41'],
+  offName: 'ソースでベタベタの床',
+  offTex: () => ctex(128, 128, (g, w, h) => {
+    g.fillStyle = '#9e3d33'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 16) for (let x = 0; x < w; x += 16) { g.fillStyle = (x + y) % 32 ? '#a84a3e' : '#8f352c'; g.fillRect(x, y, 16, 16); }
+    for (let i = 0; i < 6; i++) { g.fillStyle = 'rgba(60,30,10,.75)'; g.beginPath(); g.ellipse(Math.random() * w, Math.random() * h, 8 + Math.random() * 14, 6 + Math.random() * 9, Math.random() * 3, 0, Math.PI * 2); g.fill(); }
+  }, true),
+  decor(W, T) {
+    const st = edge(T, 22, T.half + 7, [-1, 1], 3);
+    const awn = keep(ctex(64, 32, g => { for (let x = 0; x < 64; x += 16) { g.fillStyle = '#e53935'; g.fillRect(x, 0, 8, 32); g.fillStyle = '#fff'; g.fillRect(x + 8, 0, 8, 32); } }, true));
+    W.add(inst(new THREE.BoxGeometry(8, 6, 12), new THREE.MeshStandardMaterial({ color: 0xf5f0e8, roughness: 0.6 }), st.map(p => ({ x: p.x, y: 3, z: p.z, ry: p.rot }))));
+    W.add(inst(new THREE.BoxGeometry(2, 1.2, 11), new THREE.MeshStandardMaterial({ color: 0x8d6e63 }), st.map(p => ({ x: p.x - p.nx * 4.6, y: 1.6, z: p.z - p.nz * 4.6, ry: p.rot })), false));
+    W.add(inst(new THREE.BoxGeometry(4, 0.4, 12.4), new THREE.MeshStandardMaterial({ map: awn }), st.map(p => ({ x: p.x - p.nx * 5.4, y: 6.4, z: p.z - p.nz * 5.4, ry: p.rot, rx: 0 })), false));
+    const signMats = STALLS.map(t => textMat(t, 10, 2.4, '#fff8e1', '#bf360c'));
+    st.forEach((p, i) => { const s = new THREE.Mesh(geo('stallSign', () => new THREE.BoxGeometry(10, 2.4, 0.3)), signMats[i % STALLS.length]); s.position.set(p.x - p.nx * 4.2, 8.2, p.z - p.nz * 4.2); s.rotation.y = p.rot + Math.PI / 2 * (p.side > 0 ? 1 : -1); W.add(s); });
+    // テーブルとパラソル
+    const tb = edge(T, 26, T.half + 19, [-1, 1], 6);
+    W.add(inst(new THREE.CylinderGeometry(2, 2, 0.25, 16), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 }), tb.map(p => ({ x: p.x, y: 2.4, z: p.z }))));
+    W.add(inst(new THREE.CylinderGeometry(0.15, 0.15, 6, 6), M.metal, tb.map(p => ({ x: p.x, y: 3, z: p.z })), false));
+    W.add(inst(new THREE.ConeGeometry(4, 1.6, 12, 1, true), new THREE.MeshStandardMaterial({ roughness: 0.6, side: THREE.DoubleSide }), tb.map((p, i) => ({ x: p.x, y: 6.4, z: p.z, c: ['#ff7043', '#29b6f6', '#66bb6a', '#ffca28'][i % 4] }))));
+    const ch = [];
+    for (const p of tb) for (let k = 0; k < 3; k++) { const a = k / 3 * Math.PI * 2 + p.rot; ch.push({ x: p.x + Math.cos(a) * 3.2, y: 1.2, z: p.z + Math.sin(a) * 3.2, ry: -a }); }
+    W.add(inst(new THREE.BoxGeometry(1.4, 2.4, 1.4), new THREE.MeshStandardMaterial({ color: 0x5d4037, roughness: 0.6 }), ch));
+  }
+};
+THEMES.home = {
+  bg: 0xe8eef2, fog: [0xe8eef2, 170, 640], hemi: 0.8, sun: 1.3, env: 0.6, vScale: 20, roadRough: 0.8, gRough: 0.85,
+  road: () => ctex(256, 256, (g, w, h) => {
+    g.fillStyle = '#9ea4a9'; g.fillRect(0, 0, w, h);
+    noise(g, w, h, ['#959ba0', '#a8aeb3', '#8f9599'], 2400, 3);
+    g.fillStyle = '#ff9800'; g.fillRect(10, 0, 8, h); g.fillRect(w - 18, 0, 8, h);
+    g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(w / 2 - 3, 0, 6, h * 0.4);
+  }, true),
+  ground: () => ctex(256, 256, (g, w, h) => { g.fillStyle = '#b7bdc2'; g.fillRect(0, 0, w, h); noise(g, w, h, ['#aeb4b9', '#c1c7cc'], 2000, 3); g.strokeStyle = '#9aa0a5'; g.lineWidth = 3; g.strokeRect(0, 0, w, h); }, true), gScale: 18,
+  curb: ['#ff9800', '#263238'], chev: ['#ffeb3b', '#263238'],
+  offName: '園芸コーナーの土',
+  offTex: () => ctex(128, 128, (g, w, h) => {
+    g.fillStyle = '#6d4c2f'; g.fillRect(0, 0, w, h);
+    noise(g, w, h, ['#5d3f26', '#7b5838', '#4e3420'], 900, 4);
+    for (let i = 0; i < 14; i++) { const x = Math.random() * w, y = Math.random() * h; g.strokeStyle = '#7cb342'; g.lineWidth = 3; g.beginPath(); g.moveTo(x, y); g.lineTo(x - 4, y - 8); g.moveTo(x, y); g.lineTo(x + 4, y - 8); g.stroke(); }
+  }, true),
+  decor(W, T) {
+    // 材木の山
+    const lum = [];
+    for (const p of edge(T, 9, T.half + 3)) { const n = 2 + Math.floor(Math.random() * 3); for (let k = 0; k < n; k++) lum.push({ x: p.x + R(0.2), y: 0.45 + k * 0.9, z: p.z, ry: p.rot + R(0.05) }); }
+    W.add(inst(new THREE.BoxGeometry(2.4, 0.9, 8.6), new THREE.MeshStandardMaterial({ map: woodTex(), roughness: 0.85 }), lum));
+    // 棚とペンキ缶
+    const rk = edge(T, 22, T.half + 10, [-1, 1], 3), cans = [];
+    W.add(inst(new THREE.BoxGeometry(3, 10, 14), new THREE.MeshStandardMaterial({ color: 0x546e7a, roughness: 0.5, metalness: 0.4 }), rk.map(p => ({ x: p.x, y: 5, z: p.z, ry: p.rot }))));
+    for (const p of rk) for (const ly of [10.6]) for (const al of [-5, -2.5, 0, 2.5, 5]) cans.push({ x: p.x + p.tx * al, y: ly, z: p.z + p.tz * al, c: pick(['#e53935', '#1e88e5', '#fdd835', '#43a047', '#ffffff', '#8e24aa']) });
+    W.add(inst(new THREE.CylinderGeometry(1, 1, 1.4, 14), new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.3 }), cans));
+    // 植木ばち
+    const pots = edge(T, 34, T.half + 6, [-1, 1], 3);
+    W.add(inst(new THREE.CylinderGeometry(1.6, 1.1, 2.2, 12), new THREE.MeshStandardMaterial({ color: 0xbf6b3a, roughness: 0.8 }), pots.map(p => ({ x: p.x, y: 1.1, z: p.z }))));
+    W.add(inst(new THREE.IcosahedronGeometry(2.2, 1), GM_MAT.broc, pots.map(p => ({ x: p.x, y: 3.6, z: p.z }))));
+  }
+};
+// ブーストで行ける近道の見た目
+function buildCuts(W, T, TH) {
+  for (const c of T.cuts || []) {
+    const dx = c.bx - c.ax, dz = c.bz - c.az, len = Math.hypot(dx, dz), rot = Math.atan2(dx, dz);
+    const t = (TH.offTex ? TH.offTex() : stripeTex('#a1887f', '#8d6e63'));
+    t.repeat.set(c.w * 2 / 8, len / 8);
+    const fl = new THREE.Mesh(new THREE.PlaneGeometry(c.w * 2, len + c.w * 2), new THREE.MeshStandardMaterial({ map: t, roughness: 0.95 }));
+    fl.rotation.x = -Math.PI / 2; fl.rotation.z = rot; fl.position.set(c.ax + dx / 2, 0.015, c.az + dz / 2); fl.receiveShadow = HQ;
+    W.add(fl);
+    // 通路のふちの低いさく（本線の上には置かない）
+    const posts = [];
+    for (let k = 0; k <= len; k += 4) for (const sd of [-1, 1]) {
+      const x = c.ax + dx * k / len + (dz / len) * sd * (c.w + 0.4), z = c.az + dz * k / len - (dx / len) * sd * (c.w + 0.4);
+      const nr = nearest(T, x, z, null);
+      if (Math.abs(nr.lat) < nr.hw + 1.5) continue;
+      posts.push({ x, y: 0.6, z });
+    }
+    if (posts.length) W.add(inst(new THREE.CylinderGeometry(0.3, 0.3, 1.2, 8), new THREE.MeshStandardMaterial({ color: 0xffb300, roughness: 0.5 }), posts));
+    // 入口の看板
+    for (const [ex, ez, sx, sz] of [[c.ax, c.az, dx, dz], [c.bx, c.bz, -dx, -dz]]) {
+      const g = new THREE.Group();
+      const p = nearest(T, ex, ez, null), off = p.hw + 3;
+      g.position.set(ex + sx / len * off, 0, ez + sz / len * off); g.rotation.y = Math.atan2(-sx, -sz);
+      const b = new THREE.Mesh(new THREE.BoxGeometry(c.w * 2 + 2, 2.2, 0.3), textMat('🚀 近道（ブーストで！）', c.w * 2 + 2, 2.2, '#ff6f00', '#ffffff'));
+      b.position.y = 6.5; g.add(b);
+      for (const s2 of [-1, 1]) g.add(box(0.5, 7.6, 0.5, M.metal, s2 * (c.w + 0.8), 3.8, 0));
+      shadowAll(g); W.add(g);
+    }
+  }
+}
+
 const boxTex = keep(ctex(128, 128, (g, w, h) => {
   const gr = g.createLinearGradient(0, 0, w, h);
   gr.addColorStop(0, '#ff5252'); gr.addColorStop(0.33, '#ffd740'); gr.addColorStop(0.66, '#69f0ae'); gr.addColorStop(1, '#40c4ff');
@@ -1692,7 +1874,9 @@ const boxTex = keep(ctex(128, 128, (g, w, h) => {
   g.fillStyle = '#fff'; g.fillText('?', w / 2, h / 2 + 6);
 }));
 const boxMat = keep(new THREE.MeshStandardMaterial({ map: boxTex, transparent: true, opacity: 0.9, emissive: 0xffffff, emissiveMap: boxTex, emissiveIntensity: 0.35, roughness: 0.15, metalness: 0.1 }));
-const boxGeo = keep(new THREE.BoxGeometry(2.2, 2.2, 2.2));
+const boxGeo = keep(new THREE.BoxGeometry(2.6, 2.6, 2.6));
+const boxRingGeo = keep(new THREE.RingGeometry(2.4, 3.1, 32).rotateX(-Math.PI / 2));
+const boxRingMat = keep(new THREE.MeshBasicMaterial({ color: 0xffeb3b, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
 
 // =====================================================
 //  ダッシュ板・ジャンプ台・グライダー台・谷・果物の見た目
@@ -1719,7 +1903,7 @@ function groundMesh(T, b, size, TH) {
     const sh = new THREE.Shape(), x0 = b.cx - size / 2, x1 = b.cx + size / 2, z0 = b.cz - size / 2, z1 = b.cz + size / 2;
     sh.moveTo(x0, -z0); sh.lineTo(x1, -z0); sh.lineTo(x1, -z1); sh.lineTo(x0, -z1); sh.closePath();
     for (const g of CUR_GAPS) {
-      const c = gapCorners(T, g, T.half + 40), h = new THREE.Path();
+      const c = gapCorners(T, g, pointAtS(T, g.s).hw + 40), h = new THREE.Path();
       h.moveTo(c[0][0], -c[0][1]); for (let i = 1; i < 4; i++) h.lineTo(c[i][0], -c[i][1]); h.closePath();
       sh.holes.push(h);
     }
@@ -1731,7 +1915,7 @@ function groundMesh(T, b, size, TH) {
 function buildGaps(W, T, theme) {
   const D = 45;
   for (const g of CUR_GAPS) {
-    const wd = T.half + 40, p0 = pointAtS(T, g.s), rot = Math.atan2(p0.tx, p0.tz);
+    const p0 = pointAtS(T, g.s), wd = p0.hw + 40, rot = Math.atan2(p0.tx, p0.tz);
     const grp = new THREE.Group();
     grp.position.set(p0.x, 0, p0.z); grp.rotation.y = rot;
     // ずっと下の地面
@@ -1756,7 +1940,7 @@ function buildGaps(W, T, theme) {
     for (const z of [0, g.len]) { const w = box(wd * 2, D, 2, wm, 0, -D / 2, z); grp.add(w); }
     for (const sx of [-1, 1]) grp.add(box(2, D, g.len, wm, sx * wd, -D / 2, g.len / 2));
     // 谷の手前のふち（黄色と黒）
-    const lip = new THREE.Mesh(new THREE.BoxGeometry(T.half * 2 + 2.6, 0.5, 1.2), GM_MAT.hazard); lip.position.set(0, -0.2, -0.2); grp.add(lip);
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(p0.hw * 2 + 2.6, 0.5, 1.2), GM_MAT.hazard); lip.position.set(0, -0.2, -0.2); grp.add(lip);
     shadowAll(grp, false, true);
     W.add(grp);
   }
@@ -1781,14 +1965,14 @@ function buildPadVisuals(W, T, pads, theme) {
     } else { // ジャンプ台・グライダー台（坂）
       const big = p.type === 'glide', len = big ? 7 : 5.5, ang = big ? 0.34 : 0.28;
       const rampMat = theme === 'warehouse' || theme === 'veggie' ? M.card : GM_MAT.hazard;
-      const ramp = new THREE.Mesh(new THREE.BoxGeometry(T.half * 2 + 1, 0.35, len), rampMat);
+      const ramp = new THREE.Mesh(new THREE.BoxGeometry(p.w - 1, 0.35, len), rampMat);
       ramp.rotation.x = -ang; ramp.position.set(0, Math.sin(ang) * len / 2, 0); st.add(ramp);
-      const top = new THREE.Mesh(new THREE.PlaneGeometry(T.half * 1.2, len * 0.8), padMat);
+      const top = new THREE.Mesh(new THREE.PlaneGeometry(p.w * 0.6, len * 0.8), padMat);
       top.rotation.x = -Math.PI / 2 - ang; top.position.set(0, Math.sin(ang) * len / 2 + 0.2, 0); st.add(top);
       if (big) {
-        const sign = new THREE.Mesh(new THREE.BoxGeometry(T.half * 2 + 3, 3, 0.4), textMat('🪂 グライダー！ そのままとびこめ', T.half * 2 + 3, 3, '#1e88e5', '#ffffff'));
+        const sign = new THREE.Mesh(new THREE.BoxGeometry(p.w + 1, 3, 0.4), textMat('🪂 グライダー！ そのままとびこめ', p.w + 1, 3, '#1e88e5', '#ffffff'));
         sign.position.set(0, 12, -4); st.add(sign);
-        for (const sx of [-1, 1]) st.add(box(0.8, 13.5, 0.8, M.metal, sx * (T.half + 1.6), 6.75, -4));
+        for (const sx of [-1, 1]) st.add(box(0.8, 13.5, 0.8, M.metal, sx * (p.w / 2 + 0.6), 6.75, -4));
       }
       shadowAll(st, true, true);
     }
@@ -1830,28 +2014,29 @@ function buildWorld(T, theme, boxes, gims, zones, pads, fruits) {
   const size = Math.max(b.maxX - b.minX, b.maxZ - b.minZ) + 700;
   W.add(groundMesh(T, b, size, TH));
   if (CUR_GAPS.length) buildGaps(W, T, theme);
-  W.add(ribbon(T, -T.half, T.half, 0.03, new THREE.MeshStandardMaterial({ map: TH.road(), roughness: TH.roadRough, side: THREE.DoubleSide }), TH.vScale));
+  W.add(ribbon(T, h => -h, h => h, 0.03, new THREE.MeshStandardMaterial({ map: TH.road(), roughness: TH.roadRough, side: THREE.DoubleSide }), TH.vScale));
   const curbMat = new THREE.MeshStandardMaterial({ map: stripeTex(...TH.curb), side: THREE.DoubleSide, roughness: 0.6 });
-  W.add(ribbon(T, -T.half - 1.3, -T.half, 0.06, curbMat, 4));
-  W.add(ribbon(T, T.half, T.half + 1.3, 0.06, curbMat, 4));
+  W.add(ribbon(T, h => -h - 1.3, h => -h, 0.06, curbMat, 4));
+  W.add(ribbon(T, h => h, h => h + 1.3, 0.06, curbMat, 4));
+  buildCuts(W, T, TH);
   // スタート（レジ）ゲート
-  const p0 = T.pts[0], t0 = T.tan[0], gate = new THREE.Group();
+  const p0 = T.pts[0], t0 = T.tan[0], gate = new THREE.Group(), GW = T.hw[0];
   gate.position.set(p0[0], 0, p0[1]); gate.rotation.y = Math.atan2(t0[0], t0[1]);
   const chk = ctex(128, 16, (g) => { for (let x = 0; x < 16; x++) for (let y = 0; y < 2; y++) { g.fillStyle = (x + y) % 2 ? '#111' : '#fff'; g.fillRect(x * 8, y * 8, 8, 8); } });
-  const line = new THREE.Mesh(new THREE.PlaneGeometry(T.half * 2, 3), new THREE.MeshStandardMaterial({ map: chk, roughness: 0.6 }));
+  const line = new THREE.Mesh(new THREE.PlaneGeometry(GW * 2, 3), new THREE.MeshStandardMaterial({ map: chk, roughness: 0.6 }));
   line.rotation.x = -Math.PI / 2; line.position.y = 0.08; line.receiveShadow = HQ; gate.add(line);
   const red = new THREE.MeshStandardMaterial({ color: 0xe53935, roughness: 0.4 });
   for (const s of [-1, 1]) {
-    gate.add(box(1.2, 9, 1.2, red, s * (T.half + 1.6), 4.5, 0));
+    gate.add(box(1.2, 9, 1.2, red, s * (GW + 1.6), 4.5, 0));
     const reg = new THREE.Group(); // レジ台
     reg.add(box(2.6, 1.1, 4.5, new THREE.MeshStandardMaterial({ color: 0xb0bec5, metalness: 0.3, roughness: 0.4 }), 0, 0.55, 0));
     reg.add(box(2.4, 0.06, 4.0, M.dark, 0, 1.13, 0));
     reg.add(box(0.9, 0.7, 0.6, M.dark, 0, 1.5, -1.5));
     const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 2.5, 8), M.metal); lamp.position.set(0.9, 2.3, 1.8); reg.add(lamp);
     reg.add(box(0.9, 0.5, 0.1, textMat('レジ', 0.9, 0.5, '#e53935', '#fff'), 0.9, 3.7, 1.8));
-    reg.position.set(s * (T.half + 4.2), 0, 1.5); gate.add(reg);
+    reg.position.set(s * (GW + 4.2), 0, 1.5); gate.add(reg);
   }
-  const banner = new THREE.Mesh(new THREE.BoxGeometry(T.half * 2 + 4.4, 2.8, 0.4), textMat('🛒 レジ　　START / GOAL', T.half * 2 + 4.4, 2.8, '#e53935', '#ffffff'));
+  const banner = new THREE.Mesh(new THREE.BoxGeometry(GW * 2 + 4.4, 2.8, 0.4), textMat('🛒 レジ　　START / GOAL', GW * 2 + 4.4, 2.8, '#e53935', '#ffffff'));
   banner.position.y = 9; gate.add(banner);
   shadowAll(gate);
   W.add(gate);
@@ -1862,8 +2047,9 @@ function buildWorld(T, theme, boxes, gims, zones, pads, fruits) {
   const fruitMeshes = (fruits || []).map(([x, z], i) => { const m = makeFruitMesh(kinds[Math.floor(i / 4) % 2]); m.position.set(x, 1.2, z); W.add(m); return m; });
   const boxMeshes = boxes.map(([x, z]) => {
     const m = new THREE.Mesh(boxGeo, boxMat);
-    m.position.set(x, 1.7, z); m.castShadow = HQ; W.add(m);
-    const gl = glowSprite(0xffffff, 5, 0.45); m.add(gl);
+    m.position.set(x, 1.9, z); m.castShadow = HQ; W.add(m);
+    const gl = glowSprite(0xffffff, 5.5, 0.45); m.add(gl);
+    const ring = new THREE.Mesh(boxRingGeo, boxRingMat); ring.position.set(x, 0.09, z); W.add(ring); m.userData.ring = ring; // 床の光る輪（取れる範囲）
     return m;
   });
   scene.add(W);
@@ -2062,6 +2248,7 @@ $('acGo').onclick = () => {
   });
 };
 function toast(text, btnText, onBtn) {
+  if (game && !game.ended) { addMsg(text, 'me'); return; } // レース中は下に小さく
   const el = document.createElement('div');
   el.className = 'toast';
   el.innerHTML = `<span>${esc(text)}</span>`;
@@ -2247,7 +2434,7 @@ function addMsg(t, cls) {
   el.className = 'msg' + (cls ? ' ' + cls : '');
   el.textContent = t;
   $('msgs').appendChild(el);
-  while ($('msgs').children.length > 4) $('msgs').firstChild.remove();
+  while ($('msgs').children.length > 3) $('msgs').firstChild.remove();
   setTimeout(() => { el.style.opacity = 0; }, 2900);
   setTimeout(() => el.remove(), 3300);
 }
@@ -2256,12 +2443,13 @@ socket.on('race', d => {
   cleanupGame();
   show(null);
   showDemo(false);
-  const T = prepTrack(d.pts, d.half);
+  const T = prepTrack(d.pts, d.half, d.hw);
+  T.cuts = d.cuts || [];
   const built = buildWorld(T, d.theme, d.boxes, d.gims, d.zones, d.pads, d.fruits);
   const G = game = {
     T, world: built.W, boxMeshes: built.boxMeshes, bounds: built.bounds, laps: d.laps, mapName: d.mapName,
     gims: d.gims || [], gimUps: built.gimUps, ambient: built.ambient, pads: d.pads || [],
-    fruitMeshes: built.fruitMeshes, fruitVis: (d.fruits || []).map(() => true), fruitHide: [], scat: [], prevFr: 0,
+    fruitMeshes: built.fruitMeshes, fruitVis: (d.fruits || []).map(() => true), fruitHide: [], scat: [], prevFr: 0, boxHide: [], localRoul: null,
     startAt: Date.now() + d.countdown, karts: new Map(), objs: new Map(), me: null, my: null,
     camH: 0, lastSend: 0, lastCount: -1, goal: 0, ended: false, hudSig: '', miniT: 0, standT: 0,
     startChecked: false, prevLap: 1, prevRank: 0, boxVis: d.boxes.map(() => true)
@@ -2347,8 +2535,8 @@ socket.on('tick', d => {
   }
   for (let i = 0; i < G.boxMeshes.length; i++) {
     const v = d.bx[i] === '1', b = G.boxMeshes[i];
-    if (G.boxVis[i] && !v) { FX.confetti(b.position.x, 1.7, b.position.z, 36); burst(PA, b.position.x, 1.7, b.position.z, 14, { sp: 8, up: 4, life: 0.4, size: 0.9, cols: [0xffffff, 0xfff59d] }); }
-    G.boxVis[i] = v; b.visible = v;
+    if (G.boxVis[i] && !v && !(G.boxHide[i] > Date.now() - 1500)) { FX.confetti(b.position.x, 1.7, b.position.z, 36); burst(PA, b.position.x, 1.7, b.position.z, 14, { sp: 8, up: 4, life: 0.4, size: 0.9, cols: [0xffffff, 0xfff59d] }); }
+    G.boxVis[i] = v;
   }
   G.rem = d.rem;
 });
@@ -2486,6 +2674,10 @@ function drawMini() {
   g.lineJoin = g.lineCap = 'round';
   g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 22; g.stroke(miniPath);
   g.strokeStyle = '#3b4252'; g.lineWidth = 15; g.stroke(miniPath);
+  for (const c of G.T.cuts || []) { // 近道
+    const [ax, ay] = miniTf(c.ax, c.az), [bx, by] = miniTf(c.bx, c.bz);
+    g.setLineDash([8, 6]); g.strokeStyle = '#ffb300'; g.lineWidth = 6; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); g.setLineDash([]);
+  }
   const [sx, sy] = miniTf(G.T.pts[0][0], G.T.pts[0][1]);
   g.fillStyle = '#fff'; g.fillRect(sx - 8, sy - 8, 16, 16); g.fillStyle = '#111'; g.fillRect(sx - 8, sy - 8, 8, 8); g.fillRect(sx, sy, 8, 8);
   for (const m of G.objs.values()) {
@@ -2579,6 +2771,7 @@ function renderHud(now) {
     if (my.a) list.push({ t: my.a, guard: true, c: my.c });
     for (const t of my.it) list.push({ t });
     for (let i = 0; i < my.pn; i++) list.push({ roul: true });
+    if (G.localRoul && now < G.localRoul.until && list.length === G.localRoul.base && list.length < 2) list.push({ roul: true }); // サーバーの返事を待たずにルーレット
     const sig2 = JSON.stringify(list) + (list.some(x => x.roul) ? Math.floor(now / 80) : '');
     if (sig2 !== G.hudSig) {
       G.hudSig = sig2;
@@ -2770,6 +2963,7 @@ function updateGame(dt, now, tnow) {
       stepKart(me, { throttle: (K.w ? 1 : 0) - (K.s ? 1 : 0), steer: (K.d ? 1 : 0) - (K.a ? 1 : 0), drift: K.k }, dt, now);
       for (const k of G.karts.values()) {
         if (k.id === socket.id) continue;
+        if (me.scale > 1 && k.scale === 1) continue; // 業務用カートは小さいカートに押されない（さわった相手はぺちゃんこ）
         const dx = me.x - k.disp.x, dz = me.z - k.disp.z, d = Math.hypot(dx, dz), md = 1.8 * me.scale + 1.8 * k.scale;
         if (d > 0.01 && d < md) { const o = (md - d) / d; me.x += dx * o * 0.6; me.z += dz * o * 0.6; me.v *= 0.98; }
       }
@@ -2800,6 +2994,18 @@ function updateGame(dt, now, tnow) {
           G.fruitHide[i] = now + 900;
           beep(1568, 0.08, 'square', 0.04); setTimeout(() => beep(2093, 0.1, 'square', 0.04), 60);
           burst(PA, m.x, 1.2, m.z, 10, { sp: 5, up: 4, life: 0.4, size: 0.55, cols: [0xffffff, 0xfff176, 0xff8a65] });
+        }
+      }
+      // アイテムボックス：さわった瞬間に反応（数はサーバーが決める）
+      for (let i = 0; i < G.boxMeshes.length; i++) {
+        if (!G.boxVis[i] || G.boxHide[i] > now || me.y > 4) continue;
+        const b = G.boxMeshes[i].position;
+        if (Math.hypot(me.x - b.x, me.z - b.z) < 1.8 * me.scale + 2.2) {
+          G.boxHide[i] = now + 1500;
+          FX.confetti(b.x, 1.9, b.z, 40); burst(PA, b.x, 1.9, b.z, 16, { sp: 9, up: 4, life: 0.4, size: 1, cols: [0xffffff, 0xfff59d] });
+          const my = G.my, cnt = my ? my.it.length + my.pn + (my.a ? 1 : 0) : 0;
+          if (cnt >= 2) { addMsg('🎁 アイテムはもう2個持っています', 'me'); beep(300, 0.15, 'square', 0.04); }
+          else { G.localRoul = { until: now + 1300, base: cnt }; beep(880, 0.08, 'square', 0.05); setTimeout(() => beep(1320, 0.1, 'square', 0.05), 70); }
         }
       }
       let dd = nr.s - me.lastS;
@@ -2961,7 +3167,12 @@ function updateGame(dt, now, tnow) {
     if (m.visible) { m.rotation.y += dt * 2; m.position.y = 1.2 + Math.sin(tnow / 300 + i) * 0.2; }
   }
   updateScatter(dt);
-  for (const b of G.boxMeshes) { b.rotation.y += dt * 1.2; b.rotation.x += dt * 0.7; b.position.y = 1.7 + Math.sin(tnow / 400 + b.position.x) * 0.25; }
+  for (let i = 0; i < G.boxMeshes.length; i++) {
+    const b = G.boxMeshes[i], vis = G.boxVis[i] && !(G.boxHide[i] > now);
+    b.visible = b.userData.ring.visible = vis;
+    b.rotation.y += dt * 1.2; b.rotation.x += dt * 0.7; b.position.y = 1.9 + Math.sin(tnow / 400 + b.position.x) * 0.25;
+    b.userData.ring.scale.setScalar(1 + Math.sin(tnow / 250 + i) * 0.06);
+  }
   boxMat.emissiveIntensity = 0.3 + Math.sin(tnow / 200) * 0.12;
   IM.wax.opacity = 0.5 + Math.sin(tnow / 300) * 0.1;
   // カメラ（カートの向きについていく。Bで後ろを見る）
@@ -2970,7 +3181,7 @@ function updateGame(dt, now, tnow) {
     G.camH += angDiff(camT, G.camH) * Math.min(1, dt * 6);
     const dir = K.b ? G.camH + Math.PI : G.camH, sc = me.scale > 1 ? 1.5 : 1;
     let cx = me.x - Math.sin(dir) * 8.5 * sc, cz = me.z - Math.cos(dir) * 8.5 * sc;
-    const nr = nearest(T, cx, cz, me.seg, 12), lim = T.half + 0.5;
+    const nr = nearest(T, cx, cz, me.seg, 12), lim = nr.hw + 0.5;
     if (Math.abs(nr.lat) > lim) { const over = nr.lat - Math.sign(nr.lat) * lim; cx -= -nr.tz * over; cz -= nr.tx * over; }
     const shake = now < (me.st.spin || 0) || now < (me.st.crash || 0) || now < (me.shakeUntil || 0) ? 0.15 : 0;
     const cy = Math.max(-6, me.y) + me.lift * 0.6;
