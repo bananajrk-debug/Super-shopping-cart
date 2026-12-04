@@ -153,8 +153,32 @@ const MAPS = [
     pads: [{ t: 'jump', c: 1, off: -30 }, { t: 'glide', c: 5, off: 0, gap: 90 }, { t: 'dash', c: 9, off: 0, lat: 0.3 }, { t: 'dash', c: 17, off: 0, lat: -0.3 },
       { t: 'glide', c: 21, off: 10, gap: 80 }, { t: 'jump', c: 23, off: 0 }],
     zones: [{ kind: 'rocks', deco: 'rock', from: 6, to: 8, n: 5, sign: '☄ 小惑星帯' }]
+  },
+  // ---- 練習コース（CPUなし。ルームでは選べない） ----
+  {
+    name: 'ドリフト練習場', theme: 'practice', practice: true, desc: 'ゆるいカーブ・直角・S字・ヘアピン。ドリフトの練習に',
+    ctrl: [[0, 0, 18], [180, 0, 18], [290, 30, 17], [350, 120, 17], [345, 230, 17], [300, 300, 16], [210, 300, 16], [170, 360, 15], [100, 380, 15], [60, 330, 15],
+      [0, 320, 16], [-80, 330, 16], [-150, 380, 17], [-200, 330, 17], [-170, 270, 16], [-120, 230, 16], [-150, 150, 17], [-150, 60, 18], [-90, 5, 18]],
+    boxCtrl: [1, 10],
+    pads: [{ t: 'dash', c: 0, off: 60, lat: 0 }, { t: 'jump', c: 10, off: 30 }, { t: 'dash', c: 16, off: 30, lat: 0 }],
+    signs: [
+      { c: 1, off: 20, t: '① ゆるいカーブ　Kでドリフト→青い火花ではなす' },
+      { c: 4, off: 40, t: '② 直角カーブ　オレンジの火花まで ためよう' },
+      { c: 6, off: 10, t: '③ S字　右→左 と1回ずつドリフト' },
+      { c: 10, off: -10, t: '④ ジャンプ台　空中ではドリフトできない' },
+      { c: 11, off: 10, t: '⑤ ヘアピン　長くドリフトして紫の火花！' },
+      { c: 16, off: -15, t: '⑥ ダッシュ板　ふむと加速' }
+    ]
   }
 ];
+// マップえらびの画面に出すコースの形（点を少なくしたもの）
+const MAP_PREVIEW = MAPS.map(def => {
+  const B = buildPts(def.ctrl), step = Math.max(1, Math.round(B.pts.length / 140));
+  const pts = [];
+  for (let i = 0; i < B.pts.length; i += step) pts.push([Math.round(B.pts[i][0]), Math.round(B.pts[i][1]), Math.round(B.ys[i])]);
+  const cuts = (def.cuts || []).map(c => [def.ctrl[c.a][0], def.ctrl[c.a][1], def.ctrl[c.b][0], def.ctrl[c.b][1]].map(Math.round));
+  return { name: def.name, desc: def.desc, practice: !!def.practice, pts, cuts };
+});
 
 const COLORS = ['#e53935', '#1e88e5', '#43a047', '#fdd835', '#8e24aa', '#fb8c00',
   '#00acc1', '#d81b60', '#6d4c41', '#3949ab', '#7cb342', '#546e7a'];
@@ -391,10 +415,16 @@ function updateProgress(r, T, nr) {
 const wrapS = (T, d) => d > T.L / 2 ? d - T.L : d < -T.L / 2 ? d + T.L : d;
 const cyc = (t, P, ph) => ((((t / P) + ph) % 1) + 1) % 1;
 // 冷凍ケースの扉：[左の閉まり具合, 右の閉まり具合]（0=開いている 1=閉まっている）。左右が同時に閉まることはない
-function doorState(g, t) {
+function doorState(g, t) { // 左が閉まる → 両方あく → 右が閉まる → 両方あく
   const u = cyc(t, g.period, g.ph);
   const ramp = (a, b, c, d) => u < a ? 0 : u < b ? (u - a) / (b - a) : u < c ? 1 : u < d ? 1 - (u - c) / (d - c) : 0;
-  return [ramp(0, 0.1, 0.4, 0.5), ramp(0.5, 0.6, 0.9, 1.0)];
+  return [ramp(0, 0.1, 0.35, 0.45), ramp(0.5, 0.6, 0.85, 0.95)];
+}
+// 障害物の高さ（これより高く飛んでいたら、上を通りぬけられる）
+function gimTop(g) {
+  if (g.type === 'door') return g.skin === 'gate' ? 13 : 27;
+  if (g.type === 'orange') return g.r * 2;
+  return ({ cup: 9, broccoli: 16, snowman: g.r * 3.5, palm: g.r * 5, rock: g.r * 2.5 })[g.deco] || 10;
 }
 // 転がるオレンジ：コースを左右に行ったり来たり（オレンジより道のほうが広いので、すき間が必ずある）
 function orangeLat(g, t, half) { return Math.sin(cyc(t, g.period, g.ph) * Math.PI * 2) * (half - g.r - 0.5); }
@@ -404,14 +434,15 @@ function gimmickPhysics(k, T, gims, t, nr) {
   let ev = null;
   k.ice = false;
   if (!gims || !gims.length) return ev;
-  const rad = 1.6 * (k.scale || 1);
+  const rad = 1.6 * (k.scale || 1), hh = (k.y || 0) - (k.gy || 0); // hh=地面からの高さ
   for (const g of gims) {
-    if (g.type === 'ice') { const a = wrapS(T, nr.s - g.s0); if (a >= 0 && a <= g.len) k.ice = true; continue; }
+    if (g.type === 'ice') { const a = wrapS(T, nr.s - g.s0); if (a >= 0 && a <= g.len) { if (hh < 0.5) k.ice = true; } continue; }
     const ds = wrapS(T, nr.s - g.s);
     if (Math.abs(ds) > 25) continue;
+    if (g.type !== 'mist' && hh > gimTop(g)) continue; // グライダー・ジャンプで上を飛んでいるときは当たらない
     if (g.type === 'door') {
       const [cl, cr] = doorState(g, t), th = 1.2 + rad;
-      const hit = (cl > 0.55 && nr.lat < rad * 0.6) || (cr > 0.55 && nr.lat > -rad * 0.6);
+      const hit = (cl > 0.55 && nr.lat < rad * 0.25) || (cr > 0.55 && nr.lat > -rad * 0.25);
       if (hit && Math.abs(ds) < th) {
         const side = ds < 0 ? -1 : 1, p = pointAtS(T, g.s + side * th);
         k.x = p.x - p.tz * nr.lat; k.z = p.z + p.tx * nr.lat;
@@ -430,7 +461,7 @@ function gimmickPhysics(k, T, gims, t, nr) {
       }
     } else if (g.type === 'mist') {
       const sd = mistSide(g, t);
-      if (sd && Math.abs(ds) < g.len / 2 && nr.lat * sd > 0) ev = ev || 'wax';
+      if (sd && hh < 6 && Math.abs(ds) < g.len / 2 && nr.lat * sd > 0) ev = ev || 'wax';
     }
   }
   return ev;
@@ -507,7 +538,7 @@ function buildGimmicks(def, T) {
     if (s1 < s0) s1 += T.L;
     const len = s1 - s0, at = f => s0 + len * f;
     zones.push({ s0, s1, kind: z.kind, sign: z.sign, skin: z.skin, gy: pointAtS(T, s0 - 14).gy });
-    if (z.kind === 'doors') for (let k = 0; k < z.n; k++) gims.push(base(at((k + 0.5) / z.n), { type: 'door', skin: z.skin, period: 4000, ph: (k % 2) * 0.5 + k * 0.08 }));
+    if (z.kind === 'doors') for (let k = 0; k < z.n; k++) gims.push(base(at((k + 0.5) / z.n), { type: 'door', skin: z.skin, period: 7000, ph: (k % 2) * 0.5 + k * 0.08 })); // ゆっくり開け閉め
     if (z.kind === 'ice') {
       gims.push({ type: 'ice', s0: ((s0 % T.L) + T.L) % T.L, len, gy: pointAtS(T, s0).gy });
       for (let k = 0; k < z.n; k++) gims.push(base(at((k + 0.5) / z.n), { type: 'pillar', deco: z.deco || 'cup', lat: (k % 2 ? 1 : -1) * 0.4 * T.half, r: 4 }));
@@ -687,6 +718,7 @@ function genCode() {
 }
 const cleanName = n => String(n || '').trim().slice(0, 10) || 'おきゃくさま';
 const clampMap = i => Math.max(0, Math.min(MAPS.length - 1, parseInt(i) || 0));
+const isPracticeMap = i => !!(MAPS[i] && MAPS[i].practice);
 function roomInfo(room) {
   return {
     code: room.solo ? null : room.code, solo: room.solo, host: room.host, map: room.map, cpu: room.cpu == null ? 1 : room.cpu,
@@ -719,14 +751,19 @@ function startRace(room) {
     return { ax: +pa.x.toFixed(2), az: +pa.z.toFixed(2), bx: +pb.x.toFixed(2), bz: +pb.z.toFixed(2), w: c.w, sa: a.s, sb: b.s, ya: +pa.gy.toFixed(2), yb: +pb.gy.toFixed(2) };
   });
   const GM = buildGimmicks(def, T), pads = buildPads(def, T);
+  const practice = !!room.practice;
+  const signs = (def.signs || []).map(sg => {
+    const s0 = nearest(T, def.ctrl[sg.c][0], def.ctrl[sg.c][1], null).s + (sg.off || 0), p = pointAtS(T, ((s0 % T.L) + T.L) % T.L);
+    return { x: +p.x.toFixed(1), z: +p.z.toFixed(1), y: +p.gy.toFixed(1), tx: +p.tx.toFixed(4), tz: +p.tz.toFixed(4), hw: +p.hw.toFixed(1), t: sg.t };
+  });
   const R = {
-    code: room.code, T, gims: GM.gims, zones: GM.zones, pads, fruits: [], gStats: {}, racers: [], objs: [], boxes: [], events: [], oid: 0, cpuLv: lv, grav: def.grav || 1,
+    code: room.code, T, gims: GM.gims, zones: GM.zones, pads, fruits: [], gStats: {}, racers: [], objs: [], boxes: [], events: [], oid: 0, cpuLv: lv, grav: def.grav || 1, practice,
     startAt: Date.now() + 5000, finishCount: 0, firstHumanAt: 0, endAt: 0, saleUntil: 0, teidenUntil: 0
   };
   const humans = [...room.humans.entries()];
   const names = shuffle(CPU_NAMES.slice());
   const list = [];
-  for (let i = 0; i < TOTAL_RACERS - humans.length; i++) list.push({ cpu: true, id: 'c' + i, sid: null, name: names[i % names.length], skin: cpuSkin() });
+  if (!practice) for (let i = 0; i < TOTAL_RACERS - humans.length; i++) list.push({ cpu: true, id: 'c' + i, sid: null, name: names[i % names.length], skin: cpuSkin() }); // 練習はCPUなし
   humans.forEach(([sid, h]) => { // プレイヤーは後ろからスタート。着せかえを反映
     const u = h.uid && DB.users.get(h.uid);
     list.push({ cpu: false, id: sid, sid, uid: u ? u._id : null, name: u ? u.name : h.name, skin: skinOf(u) });
@@ -760,7 +797,7 @@ function startRace(room) {
   });
   room.race = R;
   io.to(room.code).emit('race', {
-    pts: T.pts, half: T.half, hw: T.hw, ys: T.ys, cuts: T.cuts, theme: def.theme, mapName: def.name, laps: LAPS, countdown: R.startAt - Date.now(),
+    pts: T.pts, half: T.half, hw: T.hw, ys: T.ys, cuts: T.cuts, theme: def.theme, mapName: def.name, laps: practice ? 0 : LAPS, practice, signs, countdown: R.startAt - Date.now(),
     gims: R.gims, zones: R.zones, pads: R.pads, fruits: R.fruits.map(f => [f.x, f.z, f.y]), grav: R.grav, cpu: lv,
     boxes: R.boxes.map(b => [b.x, b.z, b.y]),
     racers: R.racers.map(r => ({ id: r.id, name: r.name, color: r.color, cpu: r.cpu, x: r.x, z: r.z, h: r.h, seg: r.seg, skin: r.skin }))
@@ -782,7 +819,7 @@ function endRace(room) {
   if (!R) return;
   const list = ranking(R).map((r, i) => {
     const e = { rank: i + 1, id: r.id, name: r.name, cpu: r.cpu, color: r.color, time: r.finished ? r.finishTime : null };
-    const u = !r.cpu && r.uid && DB.users.get(r.uid);
+    const u = !R.practice && !r.cpu && r.uid && DB.users.get(r.uid); // 練習ではお金はもらえない
     if (u) { // 順位と、ゴールしたときの果物の数でお金がもらえる
       const base = PRIZE[i] || 20, fb = (r.fruit || 0) * FRUIT_MONEY;
       u.money += base + fb;
@@ -824,8 +861,9 @@ function rollItem(R, r) {
   // 1位からかなり離されていたら1段階強いテーブルにする
   const leader = R.racers.find(o => o.rankPos === 1);
   if (r.rankPos > 3 && leader && leader.total - r.total > R.T.L * 0.3) b = Math.min(ITEM_TABLE.length - 1, b + 1);
-  const w = Object.assign({}, ITEM_TABLE[b][1]);
-  if (r.rankPos <= 3) for (const k of STRONG) delete w[k];
+  let w = Object.assign({}, ITEM_TABLE[b][1]);
+  if (R.practice) { w = {}; for (const [, t] of ITEM_TABLE) for (const k in t) w[k] = 1; } // 練習は全部のアイテムが同じくらい出る
+  else if (r.rankPos <= 3) for (const k of STRONG) delete w[k];
   if (now < R.saleUntil) delete w.timesale;    // タイムセールと停電は同時に1つまで
   if (now < R.teidenUntil) delete w.teiden;
   if (R.objs.filter(o => o.type === 'bousou').length >= 2) delete w.bousou;
@@ -1322,7 +1360,7 @@ function tickRace(room) {
   }
   // ゴール判定・順位
   for (const r of racers) {
-    if (!r.finished && r.total >= LAPS * T.L) {
+    if (!r.finished && !R.practice && r.total >= LAPS * T.L) {
       r.finished = true; r.finishOrder = ++R.finishCount; r.finishTime = now - R.startAt;
       if (!r.cpu) { io.to(r.sid).emit('goal', { rank: r.finishOrder }); if (!R.firstHumanAt) R.firstHumanAt = now; }
     }
@@ -1333,14 +1371,14 @@ function tickRace(room) {
     if (hum.length === 0) { endRace(room); return; }
     if (hum.every(r => r.finished)) R.endAt = now + 700; // プレイヤー全員がゴールしたらすぐ終わる
     else if (R.firstHumanAt && now - R.firstHumanAt > FINISH_WAIT) R.endAt = now;
-    else if (now - R.startAt > 8 * 60000) R.endAt = now;
+    else if (now - R.startAt > (R.practice ? 30 : 8) * 60000) R.endAt = now; // 練習は30分まで
   }
   if (R.endAt && now >= R.endAt) { endRace(room); return; }
 
   io.to(room.code).emit('tick', {
     rc: racers.map(r => ({
       i: r.id, x: +r.x.toFixed(2), z: +r.z.toFixed(2), y: +(r.y || 0).toFixed(2), h: +r.h.toFixed(3), m: +(r.mh == null ? r.h : r.mh).toFixed(3), v: +r.v.toFixed(1), fr: r.fruit,
-      f: flags(r, now), l: Math.max(1, Math.min(LAPS, Math.floor(r.total / T.L) + 1)), p: r.rankPos,
+      f: flags(r, now), l: Math.max(1, R.practice ? Math.floor(r.total / T.L) + 1 : Math.min(LAPS, Math.floor(r.total / T.L) + 1)), p: r.rankPos,
       a: r.att ? r.att.type : 0, c: r.att ? r.att.count : 0, it: r.items, ic: r.ic, pn: r.pending.length, fin: r.finished ? 1 : 0
     })),
     ob: R.objs.map(o => { const e = { i: o.id, t: o.type, x: +o.x.toFixed(2), z: +o.z.toFixed(2), h: +o.h.toFixed(2) }; if (o.type === 'soda') { e.y = +o.ya.toFixed(2); e.f = o.air ? 0 : 1; } return e; }),
@@ -1385,6 +1423,7 @@ io.on('connection', socket => {
   const me = () => socket.data.uid && DB.users.get(socket.data.uid);
   const ack = cb => typeof cb === 'function' ? cb : () => { };
   socket.emit('catalog', { items: CATALOG, prize: PRIZE, fruitMoney: FRUIT_MONEY, db: DB.mode });
+  socket.emit('maps', MAP_PREVIEW); // マップえらびで見せるコースの形
   const unbind = () => {
     const uid = socket.data.uid;
     if (!uid) return;
@@ -1527,7 +1566,8 @@ io.on('connection', socket => {
   });
   socket.on('solo', d => {
     leave();
-    const room = { code: 'S' + socket.id, solo: true, host: socket.id, map: clampMap(d && d.map), cpu: clampLv(d && d.cpu != null ? d.cpu : 1), humans: new Map(), race: null };
+    const map = clampMap(d && d.map), practice = !!(d && d.practice) || isPracticeMap(map); // 練習はCPUなし
+    const room = { code: 'S' + socket.id, solo: true, practice, host: socket.id, map, cpu: clampLv(d && d.cpu != null ? d.cpu : 1), humans: new Map(), race: null };
     rooms.set(room.code, room);
     enter(room, d && d.name);
     startRace(room);
@@ -1551,7 +1591,9 @@ io.on('connection', socket => {
   socket.on('map', d => {
     const room = getRoom();
     if (!room || room.host !== socket.id || room.race) return;
-    room.map = clampMap(d && d.idx);
+    const mi = clampMap(d && d.idx);
+    if (isPracticeMap(mi)) return; // 練習コースはルームでは使えない
+    room.map = mi;
     emitRoom(room);
   });
   socket.on('cpu', d => { // CPUの強さ（ルームではホストが決める）
@@ -1605,4 +1647,4 @@ io.on('connection', socket => {
 if (require.main === module) {
   dbInit().then(() => server.listen(PORT, () => console.log('スーパー買い物カート server on ' + PORT)));
 }
-module.exports = { CPU_LV, MULTI, hgt, stepKart, clampWall, DB, dbInit, flush, CATALOG, rollItem, MAPS, buildPts, prepTrack, nearest, pointAtS, rooms, startRace, tickRace, aiStep, newAI, useItem, attachItem, io, server };
+module.exports = { CPU_LV, MULTI, hgt, gimTop, gimmickPhysics, doorState, stepKart, clampWall, DB, dbInit, flush, CATALOG, rollItem, MAPS, buildPts, prepTrack, nearest, pointAtS, rooms, startRace, tickRace, aiStep, newAI, useItem, attachItem, io, server };
