@@ -59,7 +59,24 @@
   .card .ic { font-size: 26px; line-height: 1.1; }
   .card .nm { font-weight: 900; font-size: 13.5px; margin: 1px 0; }
   .card .ds { font-size: 10.5px; color: #666; line-height: 1.3; }
-  .cards { gap: 8px !important; margin: 6px 0 10px !important; }
+  .cards { gap: 8px !important; margin: 6px 0 4px !important; }
+  .card .nm { height: 32px; display: flex; align-items: center; justify-content: center; font-size: 12.5px !important; line-height: 1.2; margin: 0 !important; }
+  #lbMaps .card { width: 106px; padding: 4px 5px; } /* ルームでは小さめにして1画面に入れる */
+  #lbMaps .card canvas { width: 94px; height: 54px; }
+  #lbMaps .card .nm { font-size: 10.5px !important; height: 28px; }
+  .legend { text-align: center; font-size: 11.5px; color: #78909c; margin-top: -2px; }
+  .legend .o { color: #ff9800; font-weight: 900; } .legend .d { color: #ffa000; font-weight: 900; letter-spacing: -1px; }
+  .card canvas { display: block; width: 132px; height: 76px; margin: 2px auto 0; background: #e8eef2; border-radius: 8px; }
+  .card.prac { background: #e8f5e9; }
+  .mapDesc { min-height: 20px; text-align: center; font-size: 13px; color: #555; font-weight: 700; margin-bottom: 8px; }
+  #prac { position: absolute; left: 16px; top: 160px; width: 236px; padding: 10px 14px; font-size: 14px; line-height: 1.75; }
+  #prac .pt { font-weight: 900; font-size: 18px; color: #b9f6ca; }
+  #prac b { font-size: 16px; }
+  #prac .pmt .c1 { color: #40c4ff; } #prac .pmt .c2 { color: #ffab40; } #prac .pmt .c3 { color: #e040fb; }
+  #prac .ptip { font-size: 12px; line-height: 1.5; opacity: .9; margin: 6px 0; }
+  #prac button { width: 100%; padding: 6px; font-size: 13px; }
+  #prac.flash { animation: pop .3s; }
+  #hud.practice #stand, #hud.practice #rankBig { display: none; }
   .card.sel { border-color: #e53935; background: #fff3f2; }
   .cpuRow { font-weight: 800; font-size: 14px; color: #555; display: flex; align-items: center; justify-content: center; gap: 6px; margin: 2px 0 4px; }
   .chips { display: inline-flex; gap: 6px; }
@@ -245,6 +262,7 @@
     <div id="guestRow"><label>なまえ（ゲスト）</label><input id="nameIn" maxlength="10" placeholder="おきゃくさま"></div>
     <div id="welcome" class="hidden"></div>
     <button id="btnSolo" class="big red">🛒 CPU戦</button>
+    <button id="btnPractice" class="big green">🎓 練習コース（CPUなし）</button>
     <button id="btnCreate" class="big yellow">🏠 ルームを作る</button>
     <div class="row"><input id="codeIn" maxlength="5" placeholder="5けたのコード" inputmode="numeric"><button id="btnJoin">入る</button></div>
     <div class="row"><button id="btnShop" class="green">🛍 ショップ</button><button id="btnLocker" class="green">🧳 ロッカー</button></div>
@@ -262,10 +280,12 @@
 <!-- CPU戦のマップ選択 -->
 <div id="mapSel" class="screen hidden">
   <div class="box">
-    <h2>🛒 CPU戦：マップをえらぶ</h2>
-    <div class="sub">あなた＋CPU11人の12人で3周レース</div>
-    <div class="cpuRow">CPUの強さ：<span id="soloCpu" class="chips"></span></div>
+    <h2 id="selTitle">🛒 CPU戦：マップをえらぶ</h2>
+    <div class="sub" id="selSub">あなた＋CPU11人の12人で3周レース</div>
+    <div class="cpuRow" id="soloCpuRow">CPUの強さ：<span id="soloCpu" class="chips"></span></div>
     <div id="soloCards" class="cards"></div>
+    <div class="legend"><span class="o">━</span> 高い所（坂・高架）　<span class="d">- - -</span> ブーストで通れる近道　⦿ スタート</div>
+    <div class="mapDesc" id="soloDesc"></div>
     <div class="btns"><button id="mapBack">もどる</button></div>
   </div>
 </div>
@@ -279,6 +299,8 @@
     <div class="cpuRow" style="margin-top:12px">CPUの強さ：<span id="lbCpu" class="chips"></span></div>
     <h3 style="margin:8px 0 0">マップ</h3>
     <div id="lbMaps" class="cards"></div>
+    <div class="legend"><span class="o">━</span> 高い所（坂・高架）　<span class="d">- - -</span> ブーストで通れる近道　⦿ スタート</div>
+    <div class="mapDesc" id="lbDesc"></div>
     <div class="btns">
       <button id="lbStart" class="big red">スタート！</button>
       <button id="lbInvite" class="blue">👥 フレンドを招待</button>
@@ -359,6 +381,15 @@
   <div id="lapBox" class="glass outline"><div id="lapTxt"></div><div id="lapBar"><i></i></div><div id="time"></div></div>
   <div id="fruitBox" class="glass outline"><span id="fruitTxt">🍎 0</span><span class="pips" id="fruitPips"></span></div>
   <div id="stand" class="outline"></div>
+  <div id="prac" class="glass outline hidden">
+    <div class="pt">🎓 練習中</div>
+    <div>⏱ このラップ <b id="pcCur">-</b></div>
+    <div>🏁 前のラップ <b id="pcLast">-</b></div>
+    <div>⭐ ベスト <b id="pcBest">-</b></div>
+    <div class="pmt">ミニターボ <span class="c1">●</span><b id="pc1">0</b> <span class="c2">●</span><b id="pc2">0</b> <span class="c3">●</span><b id="pc3">0</b></div>
+    <div class="ptip" id="pcTip">Kを押しながらA/Dで曲がる → 火花が 青→オレンジ→紫 に変わる → Kをはなすとダッシュ！</div>
+    <button id="pcQuit">練習をやめる（Esc）</button>
+  </div>
   <div id="slots"><div class="slot" id="s0"></div><div class="slot small" id="s1"></div></div>
   <div id="miniBox" class="glass"><canvas id="mini" width="420" height="420"></canvas><div id="mapName"></div></div>
   <canvas id="speedo" width="460" height="272"></canvas>
@@ -626,10 +657,16 @@ function clampWall(k, T, dt) {
 const wrapS = (T, d) => d > T.L / 2 ? d - T.L : d < -T.L / 2 ? d + T.L : d;
 const cyc = (t, P, ph) => ((((t / P) + ph) % 1) + 1) % 1;
 // 冷凍ケースの扉：[左の閉まり具合, 右の閉まり具合]（0=開いている 1=閉まっている）。左右が同時に閉まることはない
-function doorState(g, t) {
+function doorState(g, t) { // 左が閉まる → 両方あく → 右が閉まる → 両方あく
   const u = cyc(t, g.period, g.ph);
   const ramp = (a, b, c, d) => u < a ? 0 : u < b ? (u - a) / (b - a) : u < c ? 1 : u < d ? 1 - (u - c) / (d - c) : 0;
-  return [ramp(0, 0.1, 0.4, 0.5), ramp(0.5, 0.6, 0.9, 1.0)];
+  return [ramp(0, 0.1, 0.35, 0.45), ramp(0.5, 0.6, 0.85, 0.95)];
+}
+// 障害物の高さ（これより高く飛んでいたら、上を通りぬけられる）
+function gimTop(g) {
+  if (g.type === 'door') return g.skin === 'gate' ? 13 : 27;
+  if (g.type === 'orange') return g.r * 2;
+  return ({ cup: 9, broccoli: 16, snowman: g.r * 3.5, palm: g.r * 5, rock: g.r * 2.5 })[g.deco] || 10;
 }
 // 転がるオレンジ：コースを左右に行ったり来たり（オレンジより道のほうが広いので、すき間が必ずある）
 function orangeLat(g, t, half) { return Math.sin(cyc(t, g.period, g.ph) * Math.PI * 2) * (half - g.r - 0.5); }
@@ -639,14 +676,15 @@ function gimmickPhysics(k, T, gims, t, nr) {
   let ev = null;
   k.ice = false;
   if (!gims || !gims.length) return ev;
-  const rad = 1.6 * (k.scale || 1);
+  const rad = 1.6 * (k.scale || 1), hh = (k.y || 0) - (k.gy || 0); // hh=地面からの高さ
   for (const g of gims) {
-    if (g.type === 'ice') { const a = wrapS(T, nr.s - g.s0); if (a >= 0 && a <= g.len) k.ice = true; continue; }
+    if (g.type === 'ice') { const a = wrapS(T, nr.s - g.s0); if (a >= 0 && a <= g.len) { if (hh < 0.5) k.ice = true; } continue; }
     const ds = wrapS(T, nr.s - g.s);
     if (Math.abs(ds) > 25) continue;
+    if (g.type !== 'mist' && hh > gimTop(g)) continue; // グライダー・ジャンプで上を飛んでいるときは当たらない
     if (g.type === 'door') {
       const [cl, cr] = doorState(g, t), th = 1.2 + rad;
-      const hit = (cl > 0.55 && nr.lat < rad * 0.6) || (cr > 0.55 && nr.lat > -rad * 0.6);
+      const hit = (cl > 0.55 && nr.lat < rad * 0.25) || (cr > 0.55 && nr.lat > -rad * 0.25);
       if (hit && Math.abs(ds) < th) {
         const side = ds < 0 ? -1 : 1, p = pointAtS(T, g.s + side * th);
         k.x = p.x - p.tz * nr.lat; k.z = p.z + p.tx * nr.lat;
@@ -665,7 +703,7 @@ function gimmickPhysics(k, T, gims, t, nr) {
       }
     } else if (g.type === 'mist') {
       const sd = mistSide(g, t);
-      if (sd && Math.abs(ds) < g.len / 2 && nr.lat * sd > 0) ev = ev || 'wax';
+      if (sd && hh < 6 && Math.abs(ds) < g.len / 2 && nr.lat * sd > 0) ev = ev || 'wax';
     }
   }
   return ev;
@@ -2225,6 +2263,57 @@ THEMES.space = {
   ambient(me, dt) { if (Math.random() < 0.3) PA.emit(me.x + R(60), me.y + R(20), me.z + R(60), 0, 0, 0, 1.2, 0.5, pick([0x80deea, 0xe1bee7, 0xffffff]), 0.8); }
 };
 
+// コースの看板（練習コースの説明など）：道の上にかかる看板
+function buildSigns(W, signs) {
+  for (const sg of signs) {
+    const g = new THREE.Group(); g.position.set(sg.x, sg.y || 0, sg.z); g.rotation.y = Math.atan2(sg.tx, sg.tz);
+    const wd = sg.hw + 1.6, bw = wd * 2 + 1;
+    for (const sx of [-1, 1]) g.add(box(0.6, 9.5, 0.6, M.metal, sx * wd, 4.75, 0));
+    const b = new THREE.Mesh(new THREE.BoxGeometry(bw, 3, 0.35), textMat(sg.t, bw, 3, '#1b5e20', '#ffffff')); b.position.y = 8.6; g.add(b);
+    shadowAll(g); W.add(g);
+  }
+}
+// 🎓 ドリフト練習場（教習所みたいなシンプルなコース）
+THEMES.practice = {
+  bg: null, fog: [0xdff1ff, 220, 760], hemi: 0.9, sun: 1.6, env: 0.6, vScale: 16, roadRough: 0.75, gRough: 0.9, sunPos: [80, 150, 60], sunCol: 0xffffff,
+  sky: SKY([[0, '#3d8fe0'], [0.6, '#a8d4fb'], [1, '#eaf6ff']]),
+  road: () => ctex(256, 256, (g, w, h) => {
+    g.fillStyle = '#6e7377'; g.fillRect(0, 0, w, h); noise(g, w, h, ['#666b6f', '#777c80', '#62676b'], 2200, 2);
+    g.fillStyle = '#ffffff'; g.fillRect(8, 0, 7, h); g.fillRect(w - 15, 0, 7, h);
+    g.fillRect(w / 2 - 3, 0, 6, h * 0.45);
+  }, true),
+  ground: () => ctex(128, 128, (g, w, h) => { for (let y = 0; y < h; y += 32) { g.fillStyle = (y / 32) % 2 ? '#7cb342' : '#8bc34a'; g.fillRect(0, y, w, 32); } noise(g, w, h, ['#689f38', '#9ccc65'], 500, 2); }, true), gScale: 20,
+  curb: ['#e53935', '#ffffff'], chev: ['#ffeb3b', '#212121'],
+  decor(W, T) {
+    // カラーコーン（コースのふち）
+    const cones = edge(T, 9, T.half + 2.2);
+    W.add(inst(new THREE.ConeGeometry(0.55, 1.5, 12), new THREE.MeshStandardMaterial({ color: 0xff6d00, roughness: 0.5 }), cones.map(p => ({ x: p.x, y: 0.75, z: p.z })), false));
+    W.add(inst(new THREE.CylinderGeometry(0.33, 0.4, 0.3, 12), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 }), cones.map(p => ({ x: p.x, y: 0.9, z: p.z })), false));
+    W.add(inst(new THREE.BoxGeometry(1.3, 0.15, 1.3), new THREE.MeshStandardMaterial({ color: 0x212121 }), cones.map(p => ({ x: p.x, y: 0.08, z: p.z, ry: p.rot })), false));
+    // タイヤのかべ（カーブの外側）
+    const tires = [];
+    for (let i = 0; i < T.N; i += 2) {
+      const a = T.tan[i], b2 = T.tan[(i + 6) % T.N], cr = a[0] * b2[1] - a[1] * b2[0];
+      if (Math.abs(cr) < 0.12) continue;
+      const [nx, nz] = avgN(T, i), p = T.pts[i], sd = cr > 0 ? 1 : -1, o = T.hw[i] + 4.5;
+      for (let k = 0; k < 3; k++) tires.push({ x: p[0] + nx * sd * o, y: 0.35 + k * 0.62, z: p[1] + nz * sd * o, rx: Math.PI / 2 });
+    }
+    W.add(inst(new THREE.TorusGeometry(0.75, 0.32, 8, 16), new THREE.MeshStandardMaterial({ color: 0x212121, roughness: 0.9 }), tires, false));
+    // 木
+    const tr = edge(T, 26, T.half + 18, [-1, 1], 8);
+    W.add(inst(new THREE.CylinderGeometry(0.4, 0.55, 4, 7), new THREE.MeshStandardMaterial({ color: 0x6d4c41 }), tr.map(p => ({ x: p.x, y: 2, z: p.z }))));
+    W.add(inst(new THREE.IcosahedronGeometry(3, 1), new THREE.MeshStandardMaterial({ color: 0x43a047, roughness: 0.8 }), tr.map(p => ({ x: p.x, y: 6, z: p.z, sx: 1, sy: 1.15, sz: 1 }))));
+    // 管制塔（スタートの横）
+    const p0 = T.pts[8], [nx, nz] = avgN(T, 8), tw = new THREE.Group();
+    tw.position.set(p0[0] - nx * (T.hw[8] + 16), 0, p0[1] - nz * (T.hw[8] + 16));
+    tw.add(box(6, 14, 6, new THREE.MeshStandardMaterial({ color: 0xeceff1, roughness: 0.6 }), 0, 7, 0));
+    tw.add(box(9, 4, 9, new THREE.MeshStandardMaterial({ color: 0x81d4fa, roughness: 0.1, metalness: 0.3 }), 0, 16, 0));
+    tw.add(box(10, 0.8, 10, new THREE.MeshStandardMaterial({ color: 0x37474f }), 0, 18.4, 0));
+    const fl = box(0.15, 4, 0.15, M.metal, 0, 20.8, 0); tw.add(fl);
+    tw.add(box(2.4, 1.4, 0.05, new THREE.MeshStandardMaterial({ color: 0x43a047 }), 1.2, 22, 0));
+    shadowAll(tw); W.add(tw);
+  }
+};
 function quadGeo(c4, uvs) { // 4つの角から四角形（[x,y,z]×4、まわる順）
   const gm = new THREE.BufferGeometry();
   gm.setAttribute('position', new THREE.BufferAttribute(new Float32Array(c4.flat()), 3));
@@ -2592,12 +2681,41 @@ function show(id) {
 $('nameIn').value = store.get('skc_name', '');
 const myName = () => { const n = $('nameIn').value.trim() || 'おきゃくさま'; store.set('skc_name', n); return n; };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-function mapCards(el, sel, clickable, onPick) {
+let MAP_PREV = []; // サーバーから届くコースの形
+socket.on('maps', d => { MAP_PREV = d || []; });
+const mapIc = i => MAP_INFO[i] ? MAP_INFO[i].ic : '🎓';
+function drawPreview(cv, i) { // コースの形を上から見た図（ミニマップと同じ向き）
+  const m = MAP_PREV[i]; if (!m) return;
+  const W = cv.width = 264, H = cv.height = 152, g = cv.getContext('2d');
+  let mx = 1e9, Mx = -1e9, mz = 1e9, Mz = -1e9, my = 0;
+  for (const [x, z, y] of m.pts) { mx = Math.min(mx, x); Mx = Math.max(Mx, x); mz = Math.min(mz, z); Mz = Math.max(Mz, z); my = Math.max(my, y); }
+  const sc = Math.min((W - 24) / (Mx - mx || 1), (H - 24) / (Mz - mz || 1)), cx = (mx + Mx) / 2, cz = (mz + Mz) / 2;
+  const tf = (x, z) => [W / 2 - (x - cx) * sc, H / 2 - (z - cz) * sc];
+  g.lineCap = g.lineJoin = 'round';
+  for (const c of m.cuts) { const [a0, a1] = tf(c[0], c[1]), [b0, b1] = tf(c[2], c[3]); g.setLineDash([6, 5]); g.strokeStyle = '#ffa000'; g.lineWidth = 4; g.beginPath(); g.moveTo(a0, a1); g.lineTo(b0, b1); g.stroke(); g.setLineDash([]); }
+  g.strokeStyle = 'rgba(0,0,0,.25)'; g.lineWidth = 12; g.beginPath();
+  m.pts.forEach(([x, z], k) => { const [px, py] = tf(x, z); k ? g.lineTo(px, py) : g.moveTo(px, py); }); g.closePath(); g.stroke();
+  for (let k = 0; k < m.pts.length; k++) { // 高い所ほどオレンジ色
+    const a = m.pts[k], b = m.pts[(k + 1) % m.pts.length], t = my > 0 ? Math.min(1, ((a[2] + b[2]) / 2) / Math.max(12, my)) : 0;
+    g.strokeStyle = `rgb(${Math.round(84 + 171 * t)},${Math.round(98 + 60 * t)},${Math.round(120 - 80 * t)})`; g.lineWidth = 7;
+    const [x0, y0] = tf(a[0], a[1]), [x1, y1] = tf(b[0], b[1]); g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+  }
+  const [sx, sy] = tf(m.pts[0][0], m.pts[0][1]); // スタート
+  g.fillStyle = '#fff'; g.strokeStyle = '#111'; g.lineWidth = 2; g.beginPath(); g.arc(sx, sy, 7, 0, 7); g.fill(); g.stroke();
+  g.fillStyle = '#e53935'; g.beginPath(); g.arc(sx, sy, 3.5, 0, 7); g.fill();
+}
+function mapCards(el, sel, clickable, onPick, list) {
   el.innerHTML = '';
-  MAP_INFO.forEach((m, i) => {
-    const d = document.createElement('div');
-    d.className = 'card' + (i === sel ? ' sel' : '') + (clickable ? '' : ' dis');
-    d.innerHTML = `<div class="ic">${m.ic}</div><div class="nm">${m.name}</div><div class="ds">${m.desc}</div>`;
+  const desc = el.nextElementSibling && el.nextElementSibling.classList.contains('mapDesc') ? el.nextElementSibling : null;
+  const info = i => MAP_INFO[i] || MAP_PREV[i] || { name: '?', desc: '' };
+  if (desc) desc.textContent = sel >= 0 ? info(sel).desc : 'マップにマウスをのせると説明が出ます';
+  (list || MAP_INFO.map((_, i) => i)).forEach(i => {
+    const m = info(i), d = document.createElement('div');
+    d.className = 'card' + (i === sel ? ' sel' : '') + (clickable ? '' : ' dis') + (MAP_PREV[i] && MAP_PREV[i].practice ? ' prac' : '');
+    d.innerHTML = `<div class="nm">${mapIc(i)} ${m.name}</div>`;
+    const cv = document.createElement('canvas'); d.appendChild(cv); drawPreview(cv, i);
+    d.title = m.desc;
+    d.onmouseenter = () => { if (desc) desc.textContent = `${mapIc(i)} ${m.name}：${m.desc}`; };
     if (clickable) d.onclick = () => onPick(i);
     el.appendChild(d);
   });
@@ -2615,9 +2733,17 @@ function cpuChips(el, sel, clickable, onPick) {
 const soloCpu = () => Math.max(0, Math.min(3, +store.get('skc_cpu', '1') || 0));
 $('btnSolo').onclick = () => {
   $('titleErr').textContent = '';
+  $('selTitle').textContent = '🛒 CPU戦：マップをえらぶ'; $('selSub').textContent = 'あなた＋CPU11人の12人で3周レース'; $('soloCpuRow').classList.remove('hidden');
   const draw = () => cpuChips($('soloCpu'), soloCpu(), true, i => { store.set('skc_cpu', String(i)); draw(); });
   draw();
   mapCards($('soloCards'), -1, true, i => socket.emit('solo', { name: myName(), map: i, cpu: soloCpu() }));
+  show('mapSel');
+};
+$('btnPractice').onclick = () => { // 練習：CPUなし、周回は無制限
+  $('titleErr').textContent = '';
+  $('selTitle').textContent = '🎓 練習コース：コースをえらぶ'; $('selSub').textContent = 'CPUなし・何周でも走れます（お金はもらえません）。緑のカードは練習用のコース'; $('soloCpuRow').classList.add('hidden');
+  const list = MAP_PREV.map((m, i) => i).filter(i => MAP_PREV[i].practice).concat(MAP_INFO.map((_, i) => i));
+  mapCards($('soloCards'), -1, true, i => socket.emit('solo', { name: myName(), map: i, practice: true }), list);
   show('mapSel');
 };
 $('mapBack').onclick = () => show('title');
@@ -2949,8 +3075,10 @@ socket.on('race', d => {
     fruitMeshes: built.fruitMeshes, fruitVis: (d.fruits || []).map(() => true), fruitHide: [], scat: [], prevFr: 0, boxHide: [], localRoul: null,
     startAt: Date.now() + d.countdown, karts: new Map(), objs: new Map(), me: null, my: null,
     camH: 0, lastSend: 0, lastCount: -1, goal: 0, ended: false, hudSig: '', miniT: 0, standT: 0,
-    startChecked: false, prevLap: 1, prevRank: 0, boxVis: d.boxes.map(() => true)
+    startChecked: false, prevLap: 1, prevRank: 0, boxVis: d.boxes.map(() => true),
+    practice: !!d.practice, pc: { lap: 0, lapAt: 0, last: 0, best: 0, mt: [0, 0, 0, 0] } // 練習の記録
   };
+  if (d.signs && d.signs.length) buildSigns(G.world, d.signs);
   const st = $('stand');
   st.innerHTML = '';
   for (const r of d.racers) {
@@ -2979,6 +3107,10 @@ socket.on('race', d => {
   $('mapName').textContent = '📍 ' + d.mapName;
   G.theme_tiny = !!THEMES[d.theme].tiny; G.hudFr = -1;
   $('hud').classList.remove('hidden');
+  $('hud').classList.toggle('practice', G.practice);
+  $('prac').classList.toggle('hidden', !G.practice);
+  for (const id of ['pcCur', 'pcLast', 'pcBest']) $(id).textContent = '-';
+  for (const i of [1, 2, 3]) $('pc' + i).textContent = '0';
   $('hint').style.opacity = 1;
   $('center').textContent = '';
   $('msgs').innerHTML = '';
@@ -3131,8 +3263,11 @@ function popSlot() { const s = $('s0'); s.classList.add('pop'); setTimeout(() =>
 const K = { w: false, a: false, s: false, d: false, b: false, k: false, wAt: 0 };
 const KEYMAP = { KeyW: 'w', ArrowUp: 'w', KeyS: 's', ArrowDown: 's', KeyA: 'a', ArrowLeft: 'a', KeyD: 'd', ArrowRight: 'd', KeyB: 'b', KeyK: 'k', ShiftLeft: 'k' };
 let spaceDown = 0, holdSent = false, holdTimer = null;
+function quitPractice() { if (!game || !game.practice) return; socket.emit('leave'); cleanupGame(); roomInfo = null; show('title'); }
+$('pcQuit').onclick = () => { $('pcQuit').blur(); quitPractice(); };
 addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT') return;
+  if (e.code === 'Escape' && game && game.practice) { quitPractice(); return; }
   const m = KEYMAP[e.code];
   if (m) { if (m === 'w' && !K.w) K.wAt = Date.now(); K[m] = true; e.preventDefault(); }
   if (e.code === 'Space') {
@@ -3265,10 +3400,10 @@ function renderHud(now) {
     }
     // 周回
     if (my.l !== G.prevLap) {
-      if (my.l > G.prevLap) { if (my.l === G.laps) { banner('🔥 ファイナルラップ！', '#ff5252', 2000); beep(660, 0.12); setTimeout(() => beep(990, 0.3), 140); } else banner(`${my.l}周目`, '#ffd600'); }
+      if (my.l > G.prevLap && !G.practice) { if (my.l === G.laps) { banner('🔥 ファイナルラップ！', '#ff5252', 2000); beep(660, 0.12); setTimeout(() => beep(990, 0.3), 140); } else banner(`${my.l}周目`, '#ffd600'); }
       G.prevLap = my.l;
     }
-    $('lapTxt').innerHTML = `LAP <span style="color:${my.l === G.laps ? '#ff8a80' : '#fff'}">${my.l}</span><small> / ${G.laps}</small>`;
+    $('lapTxt').innerHTML = G.practice ? `LAP <span>${my.l}</span><small> 練習</small>` : `LAP <span style="color:${my.l === G.laps ? '#ff8a80' : '#fff'}">${my.l}</span><small> / ${G.laps}</small>`;
     // アイテム枠
     const list = [];
     if (my.a) list.push({ t: my.a, guard: true, c: my.c });
@@ -3305,6 +3440,21 @@ function renderHud(now) {
     $('lapBar').firstChild.style.width = (my && my.fin ? 100 : lapF * 100) + '%';
   }
   $('time').textContent = now > G.startAt ? '⏱ ' + fmtTime(now - G.startAt) : '⏱ 0\'00"00';
+  if (G.practice && me) { // 練習：ラップタイム
+    const pc = G.pc, lap = Math.floor(me.total / G.T.L);
+    if (!pc.lapAt) pc.lapAt = G.startAt;
+    if (lap > pc.lap && now > G.startAt) {
+      const t = now - pc.lapAt;
+      if (lap === pc.lap + 1 && pc.lap >= 0) {
+        pc.last = t; const nb = !pc.best || t < pc.best; if (nb) pc.best = t;
+        $('pcLast').textContent = fmtTime(t); $('pcBest').textContent = fmtTime(pc.best);
+        banner(nb ? `⭐ ベストラップ ${fmtTime(t)}` : `ラップ ${fmtTime(t)}`, nb ? '#ffd600' : '#ffffff', 1800);
+        if (nb) { beep(988, 0.12); setTimeout(() => beep(1318, 0.25), 130); }
+      }
+      pc.lap = lap; pc.lapAt = now;
+    } else if (lap < pc.lap) { pc.lap = lap; }
+    $('pcCur').textContent = now > G.startAt ? fmtTime(now - pc.lapAt) : '-';
+  }
   $('remain').textContent = G.rem && !G.goal ? `のこり ${Math.ceil(G.rem / 1000)} 秒でレース終了！` : '';
   $('backLbl').classList.toggle('hidden', !K.b);
   if (me) {
@@ -3525,6 +3675,11 @@ function updateGame(dt, now, tnow) {
       if (me.mtFire) { // ミニターボ発動
         const k = G.karts.get(socket.id), lv = me.mtFire;
         me.mtFire = 0;
+        if (G.practice) { // 練習：何色のミニターボを出したか数える
+          G.pc.mt[lv]++; $('pc' + lv).textContent = G.pc.mt[lv];
+          $('pcTip').textContent = ['', '🔵 青のミニターボ！ もう少し長くドリフトするとオレンジに', '🟠 オレンジのミニターボ！ もっと長くためると紫に', '🟣 紫のミニターボ！ いちばん強いダッシュ！'][lv];
+          const pr = $('prac'); pr.classList.remove('flash'); void pr.offsetWidth; pr.classList.add('flash');
+        }
         if (k) { const p = kartPt(k, 0, 0.8, -1.4); burst(PA, p[0], p[1], p[2], 18 + lv * 8, { sp: 9, up: 4, life: 0.4, size: 0.7, cols: SPARK[lv] }); }
         beep(400 + lv * 120, 0.35, 'sawtooth', 0.05, 2.2);
       }
