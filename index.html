@@ -715,6 +715,21 @@ function cutY(c, x, z) { // 近道の通路の高さ（両はしの高さをつ�
   t = t < 0 ? 0 : t > 1 ? 1 : t;
   return (c.ya || 0) + ((c.yb || 0) - (c.ya || 0)) * t;
 }
+// 近道の通路の中の「進みぐあい」：通路の入口（コースのはし）→出口を、コースの sa→sb にならして数える
+// （通路のまん中で、入口あつかい→出口あつかいに急に変わって順位が飛ばないように）
+function cutProgS(T, x, z, nr) {
+  if (Math.abs(nr.lat) <= nr.hw) return nr.s; // 本コースの上
+  for (const c of T.cuts || []) {
+    if (cutDist(x, z, c).d > c.w + 1) continue;
+    const dx = c.bx - c.ax, dz = c.bz - c.az, l2 = dx * dx + dz * dz || 1;
+    const ea = c.ea || 0, eb = c.eb == null ? 1 : c.eb;
+    let t = (((x - c.ax) * dx + (z - c.az) * dz) / l2 - ea) / Math.max(0.05, eb - ea);
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const span = wrapS(T, c.sb - c.sa);
+    return ((c.sa + span * t) % T.L + T.L) % T.L;
+  }
+  return nr.s;
+}
 function setGround(k, nr, gy, onCut) { // 地面の高さ・坂を決めて、地面にいるならくっつける
   k.gy = gy;
   k.sl = onCut ? 0 : nr.sl * (Math.sin(k.mh == null ? k.h : k.mh) * nr.tx + Math.cos(k.mh == null ? k.h : k.mh) * nr.tz);
@@ -3703,9 +3718,15 @@ socket.on('effect', d => {
   if (d.k === 'squash') { me.drift = null; banner('🫓 ぺちゃんこ！', '#ffffff'); beep(300, 0.5, 'square', 0.07, 0.2); }
 });
 socket.on('msg', d => { addMsg(d.t, d.s ? 'me' : ''); if (d.t.includes('ガード')) beep(780, 0.15, 'triangle', 0.08); });
-socket.on('boxNo', () => { // 箱はほかの人が先に取っていた
-  if (!game) return;
-  game.localRoul = null; addMsg('📦 タッチの差でほかの人が先に取った！', 'me');
+let boxSeq = 0;
+socket.on('boxRes', d => { // 箱の結果（もらえなかったときはルーレットをすぐ消して、理由を出す）
+  const G = game;
+  if (!G) return;
+  const lr = G.localRoul;
+  if (lr && lr.ids.includes(d.id)) { lr.wait--; lr.lastAns = Date.now(); if (!d.ok) { lr.n--; if (lr.n <= 0) G.localRoul = null; } }
+  if (d.ok) return;
+  if (d.why === 'taken') addMsg('📦 タッチの差でほかの人が先に取った！', 'me');
+  else if (d.why === 'full') addMsg('🎁 アイテムはもう2個持っています', 'me');
 });
 socket.on('goal', d => {
   if (!game) return;
@@ -3800,21 +3821,25 @@ addEventListener('keydown', e => {
   if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) itemPress(); }
 });
 // アイテムボタン（キーボードのSpaceとスマホのボタンで同じ動き）
+let holdT = null;
 function itemPress() {
   if (!game || Date.now() < game.startAt || game.goal || (game.me && game.me.rescue)) return;
-  if (game.my && game.my.a) { // 後ろにつけているアイテム（卵もふくむ）はすぐ使う
-    socket.emit('item', { a: 'use', back: K.b });
+  const my = game.my, t = my ? my.a || my.it[0] || null : null; // いま画面のアイテム枠に出ているもの
+  if (!t) return; // ルーレット中・からっぽのときは何もしない（出てきた瞬間に使ってしまわないように）
+  if (performance.now() - (game.itemShownAt || 0) < 400) return; // 出てきてすぐ（0.4秒）は連打で使わない
+  if (my.a) { // 後ろにつけているアイテム（卵もふくむ）はすぐ使う
+    socket.emit('item', { a: 'use', back: K.b, t });
     spaceDown = 0;
     return;
   }
-  spaceDown = performance.now(); holdSent = false;
+  spaceDown = performance.now(); holdSent = false; holdT = t;
   clearTimeout(holdTimer);
-  holdTimer = setTimeout(() => { if (spaceDown) { holdSent = true; socket.emit('item', { a: 'attach' }); } }, 280);
+  holdTimer = setTimeout(() => { if (spaceDown) { holdSent = true; socket.emit('item', { a: 'attach', t: holdT }); } }, 280);
 }
 function itemRelease() {
   if (!spaceDown) return;
   clearTimeout(holdTimer);
-  if (!holdSent && game) socket.emit('item', { a: 'use', back: K.b });
+  if (!holdSent && game) socket.emit('item', { a: 'use', back: K.b, t: holdT });
   spaceDown = 0;
 }
 addEventListener('keyup', e => {
@@ -3993,13 +4018,20 @@ function renderHud(now) {
     }
     $('lapTxt').innerHTML = G.practice ? `LAP <span>${my.l}</span><small> 練習</small>` : `LAP <span style="color:${my.l === G.laps ? '#ff8a80' : '#fff'}">${my.l}</span><small> / ${G.laps}</small>`;
     // アイテム枠
+    const cur0 = my.a || my.it[0] || null;
+    if (cur0 && !G.prevSlot0) G.itemShownAt = performance.now(); // ルーレット→アイテムが出た時間
+    G.prevSlot0 = cur0;
     const list = [];
     if (my.a) list.push({ t: my.a, guard: true, c: my.c });
     my.it.forEach((t, i) => list.push({ t, n: my.ic ? my.ic[i] : 1 }));
     for (let i = 0; i < my.pn; i++) list.push({ roul: true });
-    if (G.localRoul && list.length < G.localRoul.base) G.localRoul.base = list.length; // 待っているあいだにアイテムを使った
-    if (G.localRoul && list.length > G.localRoul.base) G.localRoul = null; // サーバーから届いた
-    if (G.localRoul && now < G.localRoul.until && list.length === G.localRoul.base && list.length < 2) list.push({ roul: true }); // サーバーの返事を待つあいだもルーレット
+    const lr = G.localRoul;
+    if (lr) {
+      if (list.length < lr.base) lr.base = list.length; // 待っているあいだにアイテムを使った
+      // 全部届いた・返事が来てサーバーの数に出たころ・時間切れ → 画面だけのルーレットは終わり
+      if (list.length >= lr.base + lr.n || (lr.wait <= 0 && Date.now() - lr.lastAns > 200) || now > lr.until) G.localRoul = null;
+      else while (list.length < Math.min(2, lr.base + lr.n)) list.push({ roul: true }); // サーバーの返事を待つあいだもルーレット
+    }
     const sig2 = JSON.stringify(list) + (list.some(x => x.roul) ? Math.floor(now / 80) : '');
     if (sig2 !== G.hudSig) {
       G.hudSig = sig2;
@@ -4319,14 +4351,20 @@ function updateGame(dt, now, tnow) {
         if (Math.hypot(me.x - b.x, me.z - b.z) < 1.8 * me.scale + 2.2) {
           G.boxHide[i] = now + 1500;
           FX.confetti(b.x, 1.9, b.z, 40); burst(PA, b.x, b.y, b.z, 16, { sp: 9, up: 4, life: 0.4, size: 1, cols: [0xffffff, 0xfff59d] });
-          const my = G.my, cnt = my ? my.it.length + my.pn + (my.a ? 1 : 0) : 0;
-          if (cnt >= 2) { addMsg('🎁 アイテムはもう2個持っています', 'me'); beep(300, 0.15, 'square', 0.04); }
-          else { G.localRoul = { until: now + 2600, base: cnt }; socket.emit('box', { i }); beep(880, 0.08, 'square', 0.05); setTimeout(() => beep(1320, 0.1, 'square', 0.05), 70); }
+          const my = G.my, srv = my ? my.it.length + my.pn + (my.a ? 1 : 0) : 0;
+          const lr = G.localRoul, cnt = lr ? Math.max(srv, lr.base + lr.n) : srv; // まだ返事を待っている箱の分もかぞえる
+          if (srv >= 2) { addMsg('🎁 アイテムはもう2個持っています', 'me'); beep(300, 0.15, 'square', 0.04); }
+          else if (cnt < 2) { // 箱を2つ同時にさわったら、ルーレットも2つ
+            const id = ++boxSeq;
+            if (lr) { lr.n++; lr.wait++; lr.ids.push(id); lr.until = now + 2600; } else G.localRoul = { until: now + 2600, base: srv, n: 1, wait: 1, ids: [id], lastAns: 0 };
+            socket.emit('box', { i, id }); beep(880, 0.08, 'square', 0.05); setTimeout(() => beep(1320, 0.1, 'square', 0.05), 70);
+          }
         }
       }
-      let dd = nr.s - me.lastS;
+      const ps = cutProgS(T, me.x, me.z, nr); // 近道の中もなめらかに進む
+      let dd = ps - me.lastS;
       if (dd < -T.L / 2) dd += T.L; else if (dd > T.L / 2) dd -= T.L;
-      me.total += dd; me.lastS = nr.s; me.maxT = Math.max(me.maxT, me.total);
+      me.total += dd; me.lastS = ps; me.maxT = me.offroad ? me.total : Math.max(me.maxT, me.total); // 近道の通路の中では逆走あつかいしない
       if (me.maxT - me.total > 25) startRescue(now); // 25m以上逆走したら店員さん
       if (nr.wall && me.v > 14) { // 壁をこする火花
         const k = G.karts.get(socket.id);
