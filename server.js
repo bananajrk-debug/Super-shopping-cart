@@ -371,6 +371,21 @@ function cutY(c, x, z) { // 近道の通路の高さ（両はしの高さをつ�
   t = t < 0 ? 0 : t > 1 ? 1 : t;
   return (c.ya || 0) + ((c.yb || 0) - (c.ya || 0)) * t;
 }
+// 近道の通路の中の「進みぐあい」：通路の入口（コースのはし）→出口を、コースの sa→sb にならして数える
+// （通路のまん中で、入口あつかい→出口あつかいに急に変わって順位が飛ばないように）
+function cutProgS(T, x, z, nr) {
+  if (Math.abs(nr.lat) <= nr.hw) return nr.s; // 本コースの上
+  for (const c of T.cuts || []) {
+    if (cutDist(x, z, c).d > c.w + 1) continue;
+    const dx = c.bx - c.ax, dz = c.bz - c.az, l2 = dx * dx + dz * dz || 1;
+    const ea = c.ea || 0, eb = c.eb == null ? 1 : c.eb;
+    let t = (((x - c.ax) * dx + (z - c.az) * dz) / l2 - ea) / Math.max(0.05, eb - ea);
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const span = wrapS(T, c.sb - c.sa);
+    return ((c.sa + span * t) % T.L + T.L) % T.L;
+  }
+  return nr.s;
+}
 function setGround(k, nr, gy, onCut) { // 地面の高さ・坂を決めて、地面にいるならくっつける
   k.gy = gy;
   k.sl = onCut ? 0 : nr.sl * (Math.sin(k.mh == null ? k.h : k.mh) * nr.tx + Math.cos(k.mh == null ? k.h : k.mh) * nr.tz);
@@ -412,10 +427,11 @@ function clampWall(k, T, dt) {
   setGround(k, nr, nr.gy, false);
   return nr;
 }
-function updateProgress(r, T, nr) {
-  let d = nr.s - r.lastS;
+function updateProgress(r, T, nr, s) {
+  if (s == null) s = nr.s;
+  let d = s - r.lastS;
   if (d < -T.L / 2) d += T.L; else if (d > T.L / 2) d -= T.L;
-  r.total += d; r.lastS = nr.s;
+  r.total += d; r.lastS = s;
 }
 
 // =====================================================
@@ -764,7 +780,9 @@ function startRace(room) {
   T.cuts = (def.cuts || []).map(c => { // 近道の通路（コースの2か所を結ぶ）
     const a = nearest(T, def.ctrl[c.a][0], def.ctrl[c.a][1], null), b = nearest(T, def.ctrl[c.b][0], def.ctrl[c.b][1], null);
     const pa = pointAtS(T, a.s), pb = pointAtS(T, b.s);
-    return { ax: +pa.x.toFixed(2), az: +pa.z.toFixed(2), bx: +pb.x.toFixed(2), bz: +pb.z.toFixed(2), w: c.w, sa: a.s, sb: b.s, ya: +pa.gy.toFixed(2), yb: +pb.gy.toFixed(2), f: c.f || 0.12 };
+    const len = Math.hypot(pb.x - pa.x, pb.z - pa.z) || 1;
+    return { ax: +pa.x.toFixed(2), az: +pa.z.toFixed(2), bx: +pb.x.toFixed(2), bz: +pb.z.toFixed(2), w: c.w, sa: a.s, sb: b.s, ya: +pa.gy.toFixed(2), yb: +pb.gy.toFixed(2), f: c.f || 0.12,
+      ea: +(pa.hw / len).toFixed(3), eb: +(1 - pb.hw / len).toFixed(3) }; // ea・eb = 通路がコースのはしから出る所（進みぐあい用）
   });
   const GM = buildGimmicks(def, T), pads = buildPads(def, T);
   const practice = !!room.practice;
@@ -911,6 +929,13 @@ function giveEffect(R, r, kind, dur) {
   if (!r.cpu && r.sid) io.to(r.sid).emit('effect', { k: kind, d: dur });
 }
 
+// うしろにつけているアイテムを落とす（落としたことを本人に知らせる）
+function dropAtt(v, why) {
+  if (!v.att) return;
+  const a = v.att, nm = (ITEM_NAMES[a.type] || a.type) + (a.type === 'egg' && a.count > 1 ? `（${a.count}個）` : '');
+  v.att = null;
+  msgTo(v, `${why}うしろの「${nm}」を落とした…`);
+}
 // 当たって復帰したあと 2.5 秒は無敵（チカチカ光る）
 const RECOVER_INV = 2500;
 function setRecover(v, now, dur) { v.recoverAt = now + dur; v.immuneUntil = now + dur + RECOVER_INV; }
@@ -931,7 +956,7 @@ function hitRacer(R, v, kind, src) {
       return false;
     }
   }
-  if (kind !== 'crash') v.att = null;
+  if (kind !== 'crash') dropAtt(v, '💥 ');
   giveEffect(R, v, kind);
   setRecover(v, now, EFF[kind] || 800);
   if (src && src.owner && src.owner !== v.id) {
@@ -945,7 +970,7 @@ function hitRacer(R, v, kind, src) {
 function crush(R, by, v) {
   const now = Date.now();
   if (now < v.invUntil || now < v.immuneUntil) return;
-  v.att = null;
+  dropAtt(v, '🫓 ');
   giveEffect(R, v, 'squash');
   setRecover(v, now, EFF.squash);
   msgTo(v, `🫓 ${by.name} にぺちゃんこにされた！`);
@@ -1050,7 +1075,7 @@ function useItem(R, r, back) {
       const n = R.racers.length;
       for (const o of R.racers) {
         if (o === r || now < o.invUntil) continue;
-        o.att = null; // 暗くなって後ろのアイテムを落とす
+        dropAtt(o, '🔌 停電で'); // 暗くなって後ろのアイテムを落とす
         giveEffect(R, o, 'dark', 1500 + 2000 * (1 - (o.rankPos - 1) / Math.max(1, n - 1))); // 上の順位ほど長い
       }
       break;
@@ -1069,7 +1094,7 @@ function useItem(R, r, back) {
       R.events.push({
         at: now + 1500, fn: () => {
           if (Date.now() < tgt.invUntil) { announce(R, `${tgt.name} は業務用カートで押しのけた！`); return; }
-          tgt.att = null;
+          dropAtt(tgt, '📢 ');
           giveEffect(R, tgt, 'stop');
           setRecover(tgt, Date.now(), EFF.stop);
         }
@@ -1139,7 +1164,7 @@ function aiStep(r, R, now, dt) {
     R.gStats.fall = (R.gStats.fall || 0) + 1;
     nr2 = nearest(T, r.x, r.z, r.seg, 4);
   }
-  updateProgress(r, T, nr2);
+  updateProgress(r, T, nr2, cutProgS(T, r.x, r.z, nr2));
   // 引っかかり対策
   const stunned = now < (r.st.spin || 0) || now < (r.st.stop || 0) || now < (r.st.crash || 0);
   if (!stunned && Math.abs(r.v) < 4) {
@@ -1360,7 +1385,7 @@ function tickRace(room) {
       for (const r of racers) {
         if (!r.cpu) continue; // プレイヤーは自分の画面でさわったとき（'box'）にもらう
         if (Math.hypot(r.x - b.x, r.z - b.z) < r.rad + 2.2 && hgt(r) < 4) { // 当たりやすく（画面の箱と合わせる）
-          b.active = false; b.respawn = now + 2500; b.takenAt = now;
+          b.active = false; b.respawn = now + 2500; b.takenAt = now; b.got = [r.id];
           if (cap(r) < 2) r.pending.push({ type: rollItem(R, r), at: now + 1000 });
           break;
         }
@@ -1646,13 +1671,15 @@ io.on('connection', socket => {
     r.seg = nr.i;
     const inCut = Math.abs(nr.lat) > nr.hw && R.T.cuts.find(c => cutDist(r.x, r.z, c).d < c.w + 1);
     r.gy = inCut ? cutY(inCut, r.x, r.z) : nr.gy;
-    updateProgress(r, R.T, nr);
+    updateProgress(r, R.T, nr, cutProgS(R.T, r.x, r.z, nr)); // 近道の中もなめらかに進む
   });
   socket.on('item', d => {
     const room = getRoom(), R = room && room.race;
     if (!R || !d) return;
     const r = R.racers.find(x => x.id === socket.id && !x.cpu);
     if (!r) return;
+    // プレイヤーの画面に出ているアイテムとちがうときは使わない（ルーレット中に押して、見る前に使ってしまうのをふせぐ）
+    if (d.t !== undefined && d.t !== (r.att ? r.att.type : r.items[0] || null)) return;
     if (d.a === 'attach') attachItem(R, r); else useItem(R, r, !!d.back);
   });
   socket.on('ouch', d => { // 自分の画面で起きたギミックのスピン（ボール）→ 果物を落とす
@@ -1668,13 +1695,16 @@ io.on('connection', socket => {
   socket.on('box', d => { // 自分の画面でさわったアイテムボックス（通信のすれちがいで取りのがさない）
     const room = getRoom(), R = room && room.race, now = Date.now();
     const r = R && R.racers.find(x => x.id === socket.id && !x.cpu);
-    const b = R && R.boxes[(d && d.i) | 0];
-    if (!r || !b || r.finished || now < R.startAt) return;
-    if (Math.hypot(r.x - b.x, r.z - b.z) > 16 || now - (r.lastBoxAt || 0) < 500) return;
-    if (!b.active && now - (b.takenAt || 0) > 600) { socket.emit('boxNo'); return; } // ずっと前に取られていた箱
-    if (b.active) { b.active = false; b.respawn = now + 2500; b.takenAt = now; } // ほぼ同時なら両方もらえる
-    r.lastBoxAt = now;
-    if (cap(r) < 2) r.pending.push({ type: rollItem(R, r), at: now + 1000 });
+    const b = R && R.boxes[(d && d.i) | 0], id = d && d.id;
+    const res = (ok, why) => socket.emit('boxRes', { id, ok: ok ? 1 : 0, why }); // 結果をかならず返す（ルーレットが出たまま消えないように）
+    if (!r || !b || r.finished || now < R.startAt || Math.hypot(r.x - b.x, r.z - b.z) > 16) return res(0, 'x');
+    if (!b.active && now - (b.takenAt || 0) > 600) return res(0, 'taken'); // ずっと前に取られていた箱
+    if (b.active) { b.active = false; b.respawn = now + 2500; b.takenAt = now; b.got = []; } // ほぼ同時なら両方もらえる
+    if (b.got.includes(r.id)) return res(0, 'x'); // 同じ箱から2回はもらえない
+    b.got.push(r.id);
+    if (cap(r) >= 2) return res(0, 'full'); // 箱を2つ・3つ同時にさわったら、あいている数だけもらえる
+    r.pending.push({ type: rollItem(R, r), at: now + 1000 });
+    res(1);
   });
   socket.on('leave', leave);
   socket.on('disconnect', () => { leave(); unbind(); });
@@ -1683,4 +1713,4 @@ io.on('connection', socket => {
 if (require.main === module) {
   dbInit().then(() => server.listen(PORT, () => console.log('スーパー買い物カート server on ' + PORT)));
 }
-module.exports = { CPU_LV, MULTI, hgt, gimTop, gimmickPhysics, doorState, stepKart, clampWall, DB, dbInit, flush, CATALOG, rollItem, MAPS, buildPts, prepTrack, nearest, pointAtS, rooms, startRace, tickRace, aiStep, newAI, useItem, attachItem, io, server };
+module.exports = { cutDist, cutProgS, updateProgress, CPU_LV, MULTI, hgt, gimTop, gimmickPhysics, doorState, stepKart, clampWall, DB, dbInit, flush, CATALOG, rollItem, MAPS, buildPts, prepTrack, nearest, pointAtS, rooms, startRace, tickRace, aiStep, newAI, useItem, attachItem, io, server };
