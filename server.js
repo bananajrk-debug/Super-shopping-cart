@@ -621,9 +621,10 @@ function indexUser(u) { DB.users.set(u._id, u); DB.byName.set(u.nameKey, u); for
 async function dbInit() {
   const uri = process.env.MONGODB_URI;
   if (uri) {
-    try {
+    // つながらないときは何回かやり直す（すぐにファイル保存にすると、あとでデータが消えてしまうため）
+    for (let tryN = 1; tryN <= 4 && !DB.mongo; tryN++) try {
       const { MongoClient } = require('mongodb');
-      const cli = new MongoClient(uri);
+      const cli = new MongoClient(uri, { serverSelectionTimeoutMS: 8000 });
       await cli.connect();
       const db = cli.db(process.env.MONGODB_DB || 'supercart');
       DB.mongo = { users: db.collection('users'), chats: db.collection('chats') };
@@ -632,7 +633,12 @@ async function dbInit() {
       DB.mode = 'mongo';
       console.log('MongoDB に接続しました（ユーザー ' + DB.users.size + '人）');
       return;
-    } catch (e) { console.error('MongoDB に接続できませんでした。data.json を使います:', e.message); DB.mongo = null; }
+    } catch (e) {
+      console.error(`MongoDB に接続できませんでした（${tryN}/4回目）:`, e.message);
+      DB.mongo = null;
+      if (tryN < 4) await new Promise(r => setTimeout(r, tryN * 2000));
+    }
+    console.error('⚠ MongoDB に4回つながらなかったので、いまは data.json に保存します。MONGODB_URI・パスワード・Network Access（0.0.0.0/0）を確認してね');
   }
   try {
     const j = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
