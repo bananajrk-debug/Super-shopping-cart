@@ -844,8 +844,14 @@ function ranking(R) {
     if (a.finished && b.finished) return a.finishOrder - b.finishOrder;
     if (a.finished) return -1;
     if (b.finished) return 1;
-    return b.total - a.total;
+    return (b.rt == null ? b.total : b.rt) - (a.rt == null ? a.total : a.rt);
   });
+}
+// プレイヤーの「今」の進みぐあい：スマホなどで通信がおくれても、とどいた位置＋おくれた時間ぶん進んだ所で順位をくらべる
+function nowTotal(r, now) {
+  if (r.cpu || r.finished || !r.stateAt) return r.total;
+  const lag = Math.min(1.2, ((r.lagMs || 0) + (now - r.stateAt)) / 1000);
+  return r.total + Math.max(0, r.vAlong || 0) * lag;
 }
 
 function endRace(room) {
@@ -1405,9 +1411,10 @@ function tickRace(room) {
       if (R.events[i].at <= now) { const e = R.events.splice(i, 1)[0]; e.fn(); }
     }
   }
-  // ゴール判定・順位
+  // ゴール判定・順位（プレイヤーは通信のおくれの分も入れた「今」の位置でくらべる）
+  for (const r of racers) r.rt = started ? nowTotal(r, now) : r.total;
   for (const r of racers) {
-    if (!r.finished && !R.practice && r.total >= LAPS * T.L) {
+    if (!r.finished && !R.practice && r.rt >= LAPS * T.L) {
       r.finished = true; r.finishOrder = ++R.finishCount; r.finishTime = now - R.startAt;
       if (!r.cpu) { io.to(r.sid).emit('goal', { rank: r.finishOrder }); if (!R.firstHumanAt) R.firstHumanAt = now; }
     }
@@ -1423,11 +1430,16 @@ function tickRace(room) {
   if (R.endAt && now >= R.endAt) { endRace(room); return; }
 
   io.to(room.code).emit('tick', {
-    rc: racers.map(r => ({
-      i: r.id, x: +r.x.toFixed(2), z: +r.z.toFixed(2), y: +(r.y || 0).toFixed(2), h: +r.h.toFixed(3), m: +(r.mh == null ? r.h : r.mh).toFixed(3), v: +r.v.toFixed(1), fr: r.fruit,
-      f: flags(r, now), l: Math.max(1, R.practice ? Math.floor(r.total / T.L) + 1 : Math.min(LAPS, Math.floor(r.total / T.L) + 1)), p: r.rankPos,
-      a: r.att ? r.att.type : 0, c: r.att ? r.att.count : 0, it: r.items, ic: r.ic, pn: r.pending.length, fin: r.finished ? 1 : 0
-    })),
+    rc: racers.map(r => { // 通信量をへらす（小数を少なく。持っているアイテムはプレイヤーの分だけ送る）
+      const e = {
+        i: r.id, x: +r.x.toFixed(1), z: +r.z.toFixed(1), y: +(r.y || 0).toFixed(1), h: +r.h.toFixed(2), m: +(r.mh == null ? r.h : r.mh).toFixed(2), v: +r.v.toFixed(1), fr: r.fruit,
+        f: flags(r, now), l: Math.max(1, R.practice ? Math.floor(r.total / T.L) + 1 : Math.min(LAPS, Math.floor(r.total / T.L) + 1)), p: r.rankPos,
+        a: r.att ? r.att.type : 0, c: r.att ? r.att.count : 0, fin: r.finished ? 1 : 0,
+        t: +(r.rt == null ? r.total : r.rt).toFixed(1) // 進みぐあい（画面で見たままの順位を出すため）
+      };
+      if (!r.cpu) { e.it = r.items; e.ic = r.ic; e.pn = r.pending.length; }
+      return e;
+    }),
     ob: R.objs.map(o => { const e = { i: o.id, t: o.type, x: +o.x.toFixed(2), z: +o.z.toFixed(2), h: +o.h.toFixed(2) }; if (o.type === 'soda') { e.y = +o.ya.toFixed(2); e.f = o.air ? 0 : 1; } return e; }),
     bx: R.boxes.map(b => b.active ? 1 : 0).join(''),
     fv: R.fruits.map(f => f.active ? 1 : 0).join(''),
@@ -1669,6 +1681,8 @@ io.on('connection', socket => {
       if (Math.abs(g.lat) < Math.abs(nr.lat)) nr = g;
     }
     r.seg = nr.i;
+    r.stateAt = Date.now(); r.lagMs = Number.isFinite(d.lg) ? Math.max(0, Math.min(1000, d.lg)) : 0; // 片道の通信のおくれ（スマホが測る）
+    r.vAlong = r.v * (Math.sin(r.mh) * nr.tx + Math.cos(r.mh) * nr.tz); // コースにそった速さ
     const inCut = Math.abs(nr.lat) > nr.hw && R.T.cuts.find(c => cutDist(r.x, r.z, c).d < c.w + 1);
     r.gy = inCut ? cutY(inCut, r.x, r.z) : nr.gy;
     updateProgress(r, R.T, nr, cutProgS(R.T, r.x, r.z, nr)); // 近道の中もなめらかに進む
@@ -1692,6 +1706,7 @@ io.on('connection', socket => {
     r.fruit = Math.max(0, (r.fruit || 0) - 3);
     setRecover(r, now, EFF.spin); // ボールに当たったあとも無敵時間
   });
+  socket.on('png', cb => { if (typeof cb === 'function') cb(); }); // 通信のおくれを測る
   socket.on('box', d => { // 自分の画面でさわったアイテムボックス（通信のすれちがいで取りのがさない）
     const room = getRoom(), R = room && room.race, now = Date.now();
     const r = R && R.racers.find(x => x.id === socket.id && !x.cpu);
