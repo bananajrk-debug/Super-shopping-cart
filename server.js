@@ -78,7 +78,7 @@ const MAPS = [
     name: 'お菓子売り場', theme: 'candy', desc: 'せまい通路とチョコの丘。ブーストでポップコーンの近道へ',
     ctrl: [[0, 0, 17], [160, 0, 17], [240, 30, 13], [270, 110, 10], [268, 230, 9], [230, 300, 11], [140, 325, 13], [100, 327, 11], [74, 342, 10], [82, 396, 10],
       [46, 424, 10], [10, 396, 10], [18, 342, 10], [-8, 327, 11], [-70, 320, 13, 3], [-150, 300, 15, 8], [-190, 220, 18, 11], [-180, 120, 16, 11], [-110, 40, 15, 4], [-50, 5, 16]],
-    cuts: [{ a: 8, b: 12, w: 9 }], // ブーストがあれば通れる近道（ふつうだと遅い床）
+    cuts: [{ a: 8, b: 12, w: 9, f: 0.1 }], // ブーストがあれば通れる近道（ふつうだと遅い床）
     boxCtrl: [1, 6, 16],
     pads: [{ t: 'dash', c: 0, off: 60, lat: 0.35 }, { t: 'dash', c: 4, off: 0, lat: 0 }, { t: 'jump', c: 16, off: 25 }, { t: 'dash', c: 14, off: 10, lat: -0.3 }]
   },
@@ -88,7 +88,7 @@ const MAPS = [
       [360, 400, 11, 11], [370, 470, 13, 11], [300, 520, 16, 6], [170, 520, 16], [60, 510, 14], [-20, 470, 12],
       [-40, 392, 9], [-105, 390, 10], [-132, 355, 10], [-105, 320, 10], [-40, 325, 9],
       [-40, 170, 12], [-30, 60, 14]].map(sc2(0.9)),
-    cuts: [{ a: 16, b: 20, w: 9 }],
+    cuts: [{ a: 16, b: 20, w: 9, f: 0.12 }],
     boxCtrl: [1, 7, 13],
     pads: [{ t: 'dash', c: 1, off: -50, lat: 0.3 }, { t: 'jump', c: 7, off: 15 }, { t: 'dash', c: 13, off: 0, lat: -0.35 }, { t: 'dash', c: 21, off: 0, lat: 0 }]
   },
@@ -97,7 +97,7 @@ const MAPS = [
     ctrl: [[0, 0, 16], [200, 0, 16], [280, 50, 14], [290, 150, 11], [230, 200, 9], [150, 190, 9], [100, 230, 11], [110, 320, 14], [200, 360, 16, 6], [300, 360, 13, 12],
       [360, 420, 11, 12], [340, 500, 12, 6], [240, 520, 14], [110, 515, 16], [35, 500, 12], [6, 506, 10], [-4, 566, 10], [-52, 590, 10], [-94, 552, 10], [-58, 490, 10], [-84, 452, 11],
       [-80, 320, 10], [-110, 220, 10], [-100, 120, 13], [-60, 40, 15]].map(sc2(0.85)),
-    cuts: [{ a: 15, b: 19, w: 9 }],
+    cuts: [{ a: 15, b: 19, w: 9, f: 0.1 }],
     boxCtrl: [1, 8, 13],
     pads: [{ t: 'dash', c: 1, off: 0, lat: -0.3 }, { t: 'jump', c: 8, off: 0 }, { t: 'dash', c: 12, off: 0, lat: 0.3 }, { t: 'jump', c: 22, off: 10 }]
   },
@@ -106,7 +106,7 @@ const MAPS = [
     name: '夜の遊園地', theme: 'park', desc: 'ジェットコースターの坂をのぼって、てっぺんからグライダー！',
     ctrl: [[0, 0, 16], [170, 0, 14], [260, 40, 14], [300, 150, 14], [300, 250, 13, 12], [280, 330, 12, 22], [225, 380, 13, 24], [140, 388, 13, 24],
       [-20, 385, 14, 8], [-110, 360, 14, 2], ...omega([-150, 250], [0, -1], [-1, 0]), [-140, 110, 13], [-90, 40, 14], [-40, 5, 15]],
-    cuts: [{ a: 11, b: 15, w: 9 }],
+    cuts: [{ a: 11, b: 15, w: 9, f: 0.1 }],
     boxCtrl: [1, 6, 9, 18],
     pads: [{ t: 'dash', c: 1, off: -40, lat: 0.3 }, { t: 'glide', c: 7, off: 0, gap: 110 }, { t: 'dash', c: 17, off: 0, lat: -0.3 }, { t: 'jump', c: 18, off: 20 }],
     zones: [{ kind: 'oranges', skin: 'ball', from: 2, to: 3, n: 4, sign: '🎈 巨大ボールが転がってきます' }]
@@ -116,7 +116,7 @@ const MAPS = [
     ctrl: [[0, 0, 16], [160, 0, 16, 2], [260, 40, 13, 8], [300, 130, 11, 16], [250, 200, 10, 22], [170, 200, 10, 26], [120, 250, 12, 30], [150, 330, 14, 32],
       [250, 360, 14, 32], [330, 420, 13, 30], [330, 520, 14, 24], [230, 570, 14, 14], [60, 560, 14, 4], [-60, 540, 14], [-130, 470, 14], [-140, 380, 13],
       ...omega([-140, 270], [0, -1], [-1, 0], 0, 1 / 0.88), [-150, 140, 12, 4], [-120, 60, 14, 3], [-60, 15, 15]].map(sc2(0.88)),
-    cuts: [{ a: 17, b: 21, w: 9 }],
+    cuts: [{ a: 17, b: 21, w: 9, f: 0.1 }],
     boxCtrl: [1, 6, 12, 15],
     pads: [{ t: 'dash', c: 1, off: -50, lat: 0.3 }, { t: 'glide', c: 9, off: 10, gap: 100 }, { t: 'jump', c: 11, off: 30 }, { t: 'dash', c: 24, off: 0, lat: -0.3 }],
     zones: [
@@ -128,7 +128,7 @@ const MAPS = [
     name: '南の島ビーチ', theme: 'beach', desc: 'がけの上の灯台から海の上をグライダー。ヤシの木と波しぶき',
     ctrl: [[0, 0, 17], [180, 0, 16], [280, 40, 14], [330, 130, 13, 4], [330, 240, 12, 12], [280, 320, 11, 18], [190, 345, 12, 20], [110, 330, 12, 20],
       [-30, 330, 14, 4], [-120, 330, 14], [-180, 280, 14], [-190, 200, 13], ...omega([-160, 100], [0.35, -0.94], [-0.94, -0.35]), [-80, 10, 16]],
-    cuts: [{ a: 13, b: 17, w: 9 }],
+    cuts: [{ a: 13, b: 17, w: 9, f: 0.1 }],
     boxCtrl: [1, 6, 11, 19],
     pads: [{ t: 'dash', c: 1, off: -40, lat: 0.3 }, { t: 'jump', c: 2, off: 40 }, { t: 'glide', c: 7, off: 0, gap: 105 }, { t: 'dash', c: 19, off: 0, lat: -0.3 }],
     zones: [{ kind: 'forest', deco: 'palm', skin: 'wave', from: 8, to: 11, n: 5, sign: '🌴 ヤシの林と波しぶき' }]
@@ -137,7 +137,7 @@ const MAPS = [
     name: 'さくらの城下町', theme: 'castle', desc: '鳥居のトンネルとお城の石垣。交互にしまる城門に注意',
     ctrl: [[0, 0, 15], [190, 0, 15], [270, 40, 13], [290, 120, 11, 4], [250, 190, 10, 10], [170, 200, 10, 12], [110, 240, 11, 12], [120, 320, 12, 12], [200, 350, 13, 8],
       [290, 360, 14], [330, 430, 14], [300, 520, 14], [190, 535, 13], [85, 478, 12], ...omega([-40, 470], [-1, 0], [0, 1]), [-110, 400, 12], [-120, 290, 13], [-120, 170, 14], [-80, 60, 15]],
-    cuts: [{ a: 15, b: 19, w: 9 }],
+    cuts: [{ a: 15, b: 19, w: 9, f: 0.1 }],
     boxCtrl: [1, 6, 12, 22],
     pads: [{ t: 'dash', c: 1, off: -60, lat: -0.3 }, { t: 'jump', c: 8, off: 20 }, { t: 'dash', c: 22, off: 0, lat: 0.3 }, { t: 'jump', c: 23, off: 30 }],
     zones: [{ kind: 'doors', skin: 'gate', from: 9, to: 11, n: 4, sign: '🏯 城門 開閉注意' }]
@@ -148,7 +148,7 @@ const MAPS = [
     ctrl: [[0, 0, 15, 20], [170, 0, 15, 20], [260, 50, 13, 24], [280, 150, 12, 30], [230, 230, 12, 30], [140, 240, 12, 30], [20, 250, 14, 16], [-80, 270, 14, 16],
       [-130, 340, 14, 16], [-110, 430, 13, 20], ...omega([60, 470], [1, 0], [0, -1], 24, 1 / 0.82), [170, 500, 12, 24], [140, 580, 13, 20], [0, 600, 14, 16],
       [-150, 570, 14, 18], [-220, 460, 13, 20], [-230, 300, 13, 20], [-200, 150, 14, 20], [-110, 40, 15, 20]].map(sc2(0.82)),
-    cuts: [{ a: 11, b: 15, w: 9 }],
+    cuts: [{ a: 11, b: 15, w: 9, f: 0.1 }],
     boxCtrl: [1, 9, 17, 22],
     pads: [{ t: 'jump', c: 1, off: -30 }, { t: 'glide', c: 5, off: 0, gap: 90 }, { t: 'dash', c: 9, off: 0, lat: 0.3 }, { t: 'dash', c: 17, off: 0, lat: -0.3 },
       { t: 'glide', c: 21, off: 10, gap: 80 }, { t: 'jump', c: 23, off: 0 }],
@@ -185,6 +185,16 @@ const COLORS = ['#e53935', '#1e88e5', '#43a047', '#fdd835', '#8e24aa', '#fb8c00'
 const CPU_NAMES = ['特売ハンター', 'カゴ職人', 'レジ打ち名人', '試食マニア', '半額シール', 'エコバッグ',
   'ポイント5倍', '閉店ガラガラ', 'お一人様1点', '冷凍食品', 'カートの鬼', '買い忘れ'];
 const GUARD = new Set(['banana', 'tuna', 'egg']); // 後ろにつけてガードできるアイテム
+const LIMIT2 = ['gyomu', 'wrap'];                   // レースの中で同時に2つまでのアイテム
+function countLive(R, k) { // 持っている・ルーレット中・使っている最中の数
+  const now = Date.now(); let n = 0;
+  for (const r of R.racers) {
+    n += r.items.filter(t => t === k).length + r.pending.filter(p => p.type === k).length;
+    if (k === 'gyomu' && now < (r.st.giant || 0)) n++;
+    if (k === 'wrap' && now < (r.st.ghost || 0)) n++;
+  }
+  return n;
+}
 const MULTI = { drink: 3, hot: 5 };                // 何回も使えるアイテム（栄養ドリンク3本・激辛ソース5発）
 const EFF = { spin: 1300, egg: 800, wax: 1600, crash: 700, stop: 2500, dark: 3000, flour: 3500, boost: 900, giant: 6000, squash: 3000 };
 
@@ -270,7 +280,7 @@ function stepKart(k, inp, dt, now) {
   if (now < st.dark) maxV *= 0.7;
   if (now < st.squash) { maxV *= 0.55; accel *= 0.6; } // ぺちゃんこ
   const boosting = now < st.boost || now < st.giant || (now < st.mt && (st.mtP || 1) >= 1.2); // コーラ・業務用・ダッシュ板・スタートダッシュ
-  if (k.offroad && !boosting) maxV *= 0.08; // 近道の床はふつうだと遅い（ブースト中は平気）
+  if (k.offroad && !boosting) maxV *= k.offroad === true ? 0.12 : k.offroad; // 近道の床はふつうだと遅い（ブースト中は平気。通路ごとに速さを調整）
   const stun = now < st.spin || now < st.stop;
   const gliding = k.glide && ((k.y || 0) > gy || (k.vy || 0) > 0); // グライダー中はスピードが落ちない（谷に落ちないように）
   if (stun) { thr = 0; steer = 0; if (!gliding) k.v *= Math.pow(0.12, dt); }
@@ -381,15 +391,15 @@ function clampWall(k, T, dt) {
   if (Math.abs(nr.lat) > lim) {
     const overMain = Math.abs(nr.lat) - lim, overCut = cut ? cut.cd.d - (cut.c.w - r) : 1e9;
     if (overCut <= 0) { // 近道の通路の中（ふつうは遅い床）
-      k.offroad = Math.abs(nr.lat) > nr.hw - 0.5;
-      setGround(k, nr, k.offroad ? cutY(cut.c, k.x, k.z) : nr.gy, k.offroad);
+      k.offroad = Math.abs(nr.lat) > nr.hw - 0.5 ? cut.c.f || 0.12 : false;
+      setGround(k, nr, k.offroad ? cutY(cut.c, k.x, k.z) : nr.gy, !!k.offroad);
       return nr;
     }
     if (overCut < overMain) { // 近道の通路のかべ
       const cd = cut.cd, f = overCut / (cd.d || 1);
       k.x -= (k.x - cd.px) * f; k.z -= (k.z - cd.pz) * f;
       k.v *= Math.max(0, 1 - 1.5 * dt);
-      k.offroad = true;
+      k.offroad = cut.c.f || 0.12;
       setGround(k, nr, cutY(cut.c, k.x, k.z), true);
       return nr;
     }
@@ -456,7 +466,7 @@ function gimmickPhysics(k, T, gims, t, nr) {
       if (d < md && d > 0.001) {
         k.x = cx + dx / d * md; k.z = cz + dz / d * md;
         const into = -(Math.sin(k.mh) * dx + Math.cos(k.mh) * dz) / d * Math.sign(k.v || 1);
-        if (g.type === 'orange') ev = 'spin';
+        if (g.type === 'orange') { ev = 'spin'; k.hitGim = g; } // どのボールに当たったか（通知用）
         else if (into > 0.2) { k.v *= 0.55; ev = ev || 'bonk'; }
       }
     } else if (g.type === 'mist') {
@@ -543,7 +553,7 @@ function buildGimmicks(def, T) {
       gims.push({ type: 'ice', s0: ((s0 % T.L) + T.L) % T.L, len, gy: pointAtS(T, s0).gy });
       for (let k = 0; k < z.n; k++) gims.push(base(at((k + 0.5) / z.n), { type: 'pillar', deco: z.deco || 'cup', lat: (k % 2 ? 1 : -1) * 0.4 * T.half, r: 4 }));
     }
-    if (z.kind === 'oranges') for (let k = 0; k < z.n; k++) gims.push(base(at((k + 0.5) / z.n), { type: 'orange', skin: z.skin, r: 4, period: 3400 + (k % 2) * 500, ph: k * 0.37 }));
+    if (z.kind === 'oranges') for (let k = 0; k < z.n; k++) gims.push(base(at((k + 0.5) / z.n), { type: 'orange', skin: z.skin, r: 4, period: 4500 + (k % 2) * 650, ph: k * 0.37 })); // ゆっくり転がる
     if (z.kind === 'rocks') { // 宇宙の岩：真ん中に1つ → 両はしに2つ（どこかは必ず通れる）
       for (let k = 0; k < z.n; k++) {
         const s = at(0.08 + k * (0.84 / Math.max(1, z.n - 1)));
@@ -754,7 +764,7 @@ function startRace(room) {
   T.cuts = (def.cuts || []).map(c => { // 近道の通路（コースの2か所を結ぶ）
     const a = nearest(T, def.ctrl[c.a][0], def.ctrl[c.a][1], null), b = nearest(T, def.ctrl[c.b][0], def.ctrl[c.b][1], null);
     const pa = pointAtS(T, a.s), pb = pointAtS(T, b.s);
-    return { ax: +pa.x.toFixed(2), az: +pa.z.toFixed(2), bx: +pb.x.toFixed(2), bz: +pb.z.toFixed(2), w: c.w, sa: a.s, sb: b.s, ya: +pa.gy.toFixed(2), yb: +pb.gy.toFixed(2) };
+    return { ax: +pa.x.toFixed(2), az: +pa.z.toFixed(2), bx: +pb.x.toFixed(2), bz: +pb.z.toFixed(2), w: c.w, sa: a.s, sb: b.s, ya: +pa.gy.toFixed(2), yb: +pb.gy.toFixed(2), f: c.f || 0.12 };
   });
   const GM = buildGimmicks(def, T), pads = buildPads(def, T);
   const practice = !!room.practice;
@@ -856,9 +866,9 @@ const STRONG = new Set(['gyomu', 'teiden', 'timesale']);
 const ITEM_TABLE = [
   [1, { banana: 30, egg: 20, tuna: 12, wax: 13, danball: 13, soda: 6, hot: 6 }],
   [3, { banana: 18, egg: 17, tuna: 15, wax: 10, danball: 9, komugi: 8, cola: 8, soda: 8, hot: 7 }],
-  [6, { banana: 6, egg: 11, tuna: 12, wax: 6, danball: 5, komugi: 11, cola: 15, bousou: 11, gyomu: 2, soda: 8, hot: 8, drink: 8, wrap: 3 }],
-  [9, { egg: 5, tuna: 6, wax: 3, komugi: 8, cola: 20, bousou: 14, gyomu: 13, teiden: 4, timesale: 5, soda: 5, hot: 6, drink: 14, wrap: 7 }],
-  [12, { tuna: 3, cola: 20, bousou: 10, gyomu: 24, teiden: 10, timesale: 13, drink: 12, wrap: 8 }]
+  [6, { banana: 6, egg: 11, tuna: 12, wax: 6, danball: 5, komugi: 11, cola: 15, bousou: 11, gyomu: 1, soda: 8, hot: 8, drink: 8, wrap: 1 }],
+  [9, { egg: 5, tuna: 6, wax: 3, komugi: 8, cola: 22, bousou: 14, gyomu: 6, teiden: 4, timesale: 5, soda: 6, hot: 7, drink: 15, wrap: 3 }],
+  [12, { tuna: 3, cola: 24, bousou: 12, gyomu: 11, teiden: 10, timesale: 13, drink: 16, wrap: 4 }]
 ];
 function rollItem(R, r) {
   const now = Date.now(), n = R.racers.length;
@@ -870,6 +880,7 @@ function rollItem(R, r) {
   let w = Object.assign({}, ITEM_TABLE[b][1]);
   if (R.practice) { w = {}; for (const [, t] of ITEM_TABLE) for (const k in t) w[k] = 1; } // 練習は全部のアイテムが同じくらい出る
   else if (r.rankPos <= 3) for (const k of STRONG) delete w[k];
+  for (const k of LIMIT2) if (countLive(R, k) >= 2) delete w[k]; // 業務用カート・透明ラップは同時に2つまで
   if (now < R.saleUntil) delete w.timesale;    // タイムセールと停電は同時に1つまで
   if (now < R.teidenUntil) delete w.teiden;
   if (R.objs.filter(o => o.type === 'bousou').length >= 2) delete w.bousou;
@@ -900,6 +911,9 @@ function giveEffect(R, r, kind, dur) {
   if (!r.cpu && r.sid) io.to(r.sid).emit('effect', { k: kind, d: dur });
 }
 
+// 当たって復帰したあと 2.5 秒は無敵（チカチカ光る）
+const RECOVER_INV = 2500;
+function setRecover(v, now, dur) { v.recoverAt = now + dur; v.immuneUntil = now + dur + RECOVER_INV; }
 function hitRacer(R, v, kind, src) {
   const now = Date.now();
   if (now < v.invUntil || now < v.immuneUntil) return false;
@@ -919,7 +933,7 @@ function hitRacer(R, v, kind, src) {
   }
   if (kind !== 'crash') v.att = null;
   giveEffect(R, v, kind);
-  v.immuneUntil = now + (EFF[kind] || 800) + 500;
+  setRecover(v, now, EFF[kind] || 800);
   if (src && src.owner && src.owner !== v.id) {
     const o = R.racers.find(r => r.id === src.owner);
     if (o) msgTo(o, `💥 ${v.name} にヒット！`);
@@ -933,7 +947,7 @@ function crush(R, by, v) {
   if (now < v.invUntil || now < v.immuneUntil) return;
   v.att = null;
   giveEffect(R, v, 'squash');
-  v.immuneUntil = now + EFF.squash + 500;
+  setRecover(v, now, EFF.squash);
   msgTo(v, `🫓 ${by.name} にぺちゃんこにされた！`);
   msgTo(by, `🫓 ${v.name} をぺちゃんこにした！`);
 }
@@ -1057,7 +1071,7 @@ function useItem(R, r, back) {
           if (Date.now() < tgt.invUntil) { announce(R, `${tgt.name} は業務用カートで押しのけた！`); return; }
           tgt.att = null;
           giveEffect(R, tgt, 'stop');
-          tgt.immuneUntil = Date.now() + EFF.stop + 500;
+          setRecover(tgt, Date.now(), EFF.stop);
         }
       });
       break;
@@ -1067,6 +1081,7 @@ function useItem(R, r, back) {
 function attachItem(R, r) {
   if (Date.now() < R.startAt || r.att || !r.items.length) return;
   const ty = r.items[0];
+  if (ty === 'hot' || ty === 'soda') { useItem(R, r, true); return; } // 火の玉・炭酸缶は長押しで後ろに投げる
   if (!GUARD.has(ty)) { useItem(R, r, false); return; } // ガードできないアイテムは長押しでもそのまま使う
   r.items.shift(); r.ic.shift();
   r.att = { type: ty, count: ty === 'egg' ? 3 : 1 };
@@ -1114,7 +1129,7 @@ function aiStep(r, R, now, dt) {
   if (ev && ev !== r.lastEv) R.gStats[ev] = (R.gStats[ev] || 0) + 1;
   r.lastEv = ev;
   if (ev === 'spin') hitRacer(R, r, 'spin', null);
-  else if (ev === 'wax' && now > (r.mistCd || 0)) { r.mistCd = now + 2000; if (now >= r.invUntil) giveEffect(R, r, 'wax', 900); }
+  else if (ev === 'wax' && now > (r.mistCd || 0)) { r.mistCd = now + 2000; if (now >= r.invUntil && now >= r.immuneUntil) { giveEffect(R, r, 'wax', 900); setRecover(r, now, 900); } }
   let nr2 = nr;
   if (padPhysics(r, T, R.pads, nr, now) === 'fall') { // 谷に落ちた → 店員さんが向こう側へ
     const gap = R.pads.find(p => p.type === 'gap' && wrapS(T, nr.s - p.s) > 0 && wrapS(T, nr.s - p.s) < p.len);
@@ -1283,7 +1298,7 @@ function updateObjs(R, now, dt) {
         if (o.type === 'wax') {
           if ((o.cd[r.id] || 0) > now) continue;
           o.cd[r.id] = now + 2500;
-          if (now >= r.invUntil) giveEffect(R, r, 'wax');
+          if (now >= r.invUntil && now >= r.immuneUntil) { giveEffect(R, r, 'wax'); setRecover(r, now, EFF.wax); }
           continue;
         }
         if (r.id === o.owner && now - o.born < 800) continue;
@@ -1298,7 +1313,7 @@ function updateObjs(R, now, dt) {
 function flags(r, now) {
   const s = r.st;
   return (now < s.spin ? 1 : 0) | (now < s.giant ? 2 : 0) | (now < s.boost || now < s.mt ? 4 : 0) | (now < s.stop ? 8 : 0) |
-    (now < s.wax ? 16 : 0) | (now < s.crash ? 32 : 0) | (now < s.dark ? 64 : 0) | (now < s.squash ? 4096 : 0) | (now < s.ghost ? 16384 : 0) | (r.cpu ? (r.glide && hgt(r) > 0 ? 8192 : 0) : (r.cf || 0));
+    (now < s.wax ? 16 : 0) | (now < s.crash ? 32 : 0) | (now < s.dark ? 64 : 0) | (now < s.squash ? 4096 : 0) | (now < s.ghost ? 16384 : 0) | (now >= (r.recoverAt || 0) && now < r.immuneUntil && r.recoverAt ? 32768 : 0) | (r.cpu ? (r.glide && hgt(r) > 0 ? 8192 : 0) : (r.cf || 0));
 }
 
 function tickRace(room) {
@@ -1343,8 +1358,9 @@ function tickRace(room) {
     for (const b of R.boxes) {
       if (!b.active) { if (now >= b.respawn) b.active = true; else continue; }
       for (const r of racers) {
+        if (!r.cpu) continue; // プレイヤーは自分の画面でさわったとき（'box'）にもらう
         if (Math.hypot(r.x - b.x, r.z - b.z) < r.rad + 2.2 && hgt(r) < 4) { // 当たりやすく（画面の箱と合わせる）
-          b.active = false; b.respawn = now + 2500;
+          b.active = false; b.respawn = now + 2500; b.takenAt = now;
           if (cap(r) < 2) r.pending.push({ type: rollItem(R, r), at: now + 1000 });
           break;
         }
@@ -1639,12 +1655,26 @@ io.on('connection', socket => {
     if (!r) return;
     if (d.a === 'attach') attachItem(R, r); else useItem(R, r, !!d.back);
   });
-  socket.on('ouch', () => { // 自分の画面で起きたギミックのスピン（オレンジ）→ 果物を落とす
+  socket.on('ouch', d => { // 自分の画面で起きたギミックのスピン（ボール）→ 果物を落とす
     const room = getRoom(), R = room && room.race, now = Date.now();
     const r = R && R.racers.find(x => x.id === socket.id && !x.cpu);
-    if (!r || now < (r.ouchCd || 0)) return;
+    if (!r) return;
+    if (d && d.m) { if (now >= r.immuneUntil) setRecover(r, now, 900); return; } // ミストですべった
+    if (now < (r.ouchCd || 0)) return;
     r.ouchCd = now + 1500;
     r.fruit = Math.max(0, (r.fruit || 0) - 3);
+    setRecover(r, now, EFF.spin); // ボールに当たったあとも無敵時間
+  });
+  socket.on('box', d => { // 自分の画面でさわったアイテムボックス（通信のすれちがいで取りのがさない）
+    const room = getRoom(), R = room && room.race, now = Date.now();
+    const r = R && R.racers.find(x => x.id === socket.id && !x.cpu);
+    const b = R && R.boxes[(d && d.i) | 0];
+    if (!r || !b || r.finished || now < R.startAt) return;
+    if (Math.hypot(r.x - b.x, r.z - b.z) > 16 || now - (r.lastBoxAt || 0) < 500) return;
+    if (!b.active && now - (b.takenAt || 0) > 600) { socket.emit('boxNo'); return; } // ずっと前に取られていた箱
+    if (b.active) { b.active = false; b.respawn = now + 2500; b.takenAt = now; } // ほぼ同時なら両方もらえる
+    r.lastBoxAt = now;
+    if (cap(r) < 2) r.pending.push({ type: rollItem(R, r), at: now + 1000 });
   });
   socket.on('leave', leave);
   socket.on('disconnect', () => { leave(); unbind(); });
