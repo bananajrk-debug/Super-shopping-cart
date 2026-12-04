@@ -248,6 +248,8 @@
   .st.me { background: linear-gradient(90deg, #ffd600, #ffab00); color: #3e2700; box-shadow: 0 0 10px rgba(255,214,0,.6); }
   .st.hu:not(.me) .nm::after { content: " 🎮"; }
   .st.fin .nm::before { content: "🏁 "; }
+  #net { position: absolute; left: 50%; top: 118px; transform: translateX(-50%); font-size: 13px; font-weight: 800; color: #fff; background: rgba(198,40,40,.75); padding: 4px 10px; border-radius: 10px; }
+  body.touchMode #net { top: 70px; transform: translateX(-50%) scale(.85); }
   #spec { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); transform-origin: top center; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; pointer-events: auto; width: 520px; }
   #spec button { width: 64px; height: 56px; border-radius: 16px; border: 2px solid rgba(255,255,255,.7); background: rgba(20,30,50,.6); color: #fff; font-size: 26px; cursor: pointer; backdrop-filter: blur(6px); }
   #spec button:active { transform: scale(.92); }
@@ -485,6 +487,7 @@
   <div id="backLbl" class="hidden">👀 うしろを見ている（Spaceで後ろに投げる）</div>
   <div id="wrong" class="hidden">⚠ 逆走中！</div>
   <div id="remain" class="outline"></div>
+  <div id="net" class="hidden"></div>
   <div id="spec" class="hidden"><button id="specL">◀</button><div id="specName" class="outline"></div><button id="specR">▶</button><div class="sh">◀ ▶ ／ A D で切りかえ</div></div>
   <div id="hint" class="glass"><kbd>W</kbd>アクセル <kbd>S</kbd>ブレーキ <kbd>A</kbd><kbd>D</kbd>ハンドル <kbd>K</kbd>ドリフト<br><kbd>Space</kbd>アイテム（長押しで後ろ） <kbd>B</kbd>後ろを見る</div>
 </div>
@@ -522,6 +525,18 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const socket = io();
+// 古いiPhone・iPad（iOS15まで）は roundRect がないので代わりを用意
+if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+  r = Math.min(typeof r === 'number' ? r : (r && r[0]) || 0, w / 2, h / 2);
+  this.moveTo(x + r, y); this.arcTo(x + w, y, x + w, y + h, r); this.arcTo(x + w, y + h, x, y + h, r); this.arcTo(x, y + h, x, y, r); this.arcTo(x, y, x + w, y, r); this.closePath(); return this;
+};
+// 通信のおくれ（往復 rtt と片道 ow、ミリ秒）。2秒ごとに測る
+const NET = { rtt: 0, ow: 0 };
+setInterval(() => {
+  if (!socket.connected) return;
+  const t = performance.now();
+  socket.emit('png', () => { const r = performance.now() - t; NET.rtt = NET.rtt ? NET.rtt * 0.7 + r * 0.3 : r; NET.ow = NET.rtt / 2; });
+}, 2000);
 const $ = id => document.getElementById(id);
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } },
@@ -3173,7 +3188,7 @@ showDemo(true);
 let actx = null;
 function beep(f = 440, d = 0.12, type = 'square', vol = 0.05, slide = 0) {
   try {
-    actx = actx || new AudioContext();
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
     const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime;
     o.type = type; o.frequency.setValueAtTime(f, t);
     if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(40, f * slide), t + d);
@@ -4004,12 +4019,14 @@ function renderHud(now) {
   if (now - G.startAt > 15000) $('hint').style.opacity = 0;
 
   if (my) {
-    // 順位
-    if (my.p !== G.prevRank) {
+    // 順位（画面に見えている位置どおりに数える。通信がおくれていても見たままの順位になる）
+    localRanks();
+    const mk = G.karts.get(socket.id), rp = (mk && mk.lr) || my.p;
+    if (rp !== G.prevRank) {
       const rb = $('rankBig'), cols = { 1: 'linear-gradient(#fff59d,#ffb300)', 2: 'linear-gradient(#ffffff,#b0bec5)', 3: 'linear-gradient(#ffccbc,#d07a45)' };
-      rb.innerHTML = `<span class="num" style="background:${cols[my.p] || 'linear-gradient(#ffffff,#e0e0e0)'};-webkit-background-clip:text;background-clip:text;color:transparent">${my.p}</span><span class="suf" style="color:#fff">位</span>`;
+      rb.innerHTML = `<span class="num" style="background:${cols[rp] || 'linear-gradient(#ffffff,#e0e0e0)'};-webkit-background-clip:text;background-clip:text;color:transparent">${rp}</span><span class="suf" style="color:#fff">位</span>`;
       rb.classList.remove('bump'); void rb.offsetWidth; rb.classList.add('bump');
-      G.prevRank = my.p;
+      G.prevRank = rp;
     }
     // 周回
     if (my.l !== G.prevLap) {
@@ -4078,6 +4095,9 @@ function renderHud(now) {
     $('pcCur').textContent = now > G.startAt ? fmtTime(now - pc.lapAt) : '-';
   }
   $('remain').textContent = G.rem && !G.goal ? `のこり ${Math.ceil(G.rem / 1000)} 秒でレース終了！` : '';
+  const slow = NET.rtt > 350; // 通信がおそいときだけ出す
+  if (slow !== G.netShown) { G.netShown = slow; $('net').classList.toggle('hidden', !slow); }
+  if (slow && now - (G.netT || 0) > 1000) { G.netT = now; $('net').textContent = `📶 通信がおそいです（${(NET.rtt / 1000).toFixed(1)}秒）`; }
   $('backLbl').classList.toggle('hidden', !K.b || !!G.goal);
   if (me) {
     const t = G.T.tan[me.seg];
@@ -4095,8 +4115,9 @@ function renderHud(now) {
   if (now - G.standT > 150) {
     G.standT = now;
     for (const k of G.karts.values()) if (k.srv) {
-      k.row.style.transform = `translateY(${(k.srv.p - 1) * 25}px)`;
-      k.row.firstChild.textContent = k.srv.p;
+      const pos = k.lr || k.srv.p;
+      k.row.style.transform = `translateY(${(pos - 1) * 25}px)`;
+      k.row.firstChild.textContent = pos;
       k.row.classList.toggle('fin', !!k.srv.fin);
     }
   }
@@ -4387,7 +4408,7 @@ function updateGame(dt, now, tnow) {
       const cf = (me.drift ? 128 | (me.drift.lv << 8) | (me.drift.dir > 0 ? 1024 : 0) : 0) | (now < (me.st.mt || 0) || now < (me.st.boost || 0) ? 4 : 0) | (me.rescue ? 2048 : 0) |
         (now < (me.st.spin || 0) ? 1 : 0) | (now < (me.st.wax || 0) ? 16 : 0);
       const cf2 = cf | (me.glide && me.y > me.gy ? 8192 : 0);
-      socket.emit('state', { x: +me.x.toFixed(2), z: +me.z.toFixed(2), y: +me.y.toFixed(2), h: +me.h.toFixed(3), m: +me.mh.toFixed(3), v: +me.v.toFixed(1), cf: cf2 });
+      socket.emit('state', { x: +me.x.toFixed(2), z: +me.z.toFixed(2), y: +me.y.toFixed(2), h: +me.h.toFixed(3), m: +me.mh.toFixed(3), v: +me.v.toFixed(1), cf: cf2, lg: Math.round(NET.ow) });
     }
   }
   // カート
@@ -4401,14 +4422,26 @@ function updateGame(dt, now, tnow) {
         (me.drift ? 128 | (me.drift.lv << 8) | (me.drift.dir > 0 ? 1024 : 0) : 0) | (me.rescue ? 2048 : 0) | (now < (me.st.squash || 0) ? 4096 : 0) | (me.glide && me.y > me.gy ? 8192 : 0) |
         (G.my && (G.my.f & 16384) ? 16384 : 0) | ((now >= (me.recoverAt || 0) && now < (me.immune || 0) && me.recoverAt) || (G.my && (G.my.f & 32768)) ? 32768 : 0);
     } else {
-      const age = Math.min(0.15, (tnow - k.srvAt) / 1000), t = k.tgt;
-      const ex = t.x + Math.sin(t.m) * t.v * age, ez = t.z + Math.cos(t.m) * t.v * age;
-      if (Math.hypot(ex - k.disp.x, ez - k.disp.z) > 20) { k.disp.x = ex; k.disp.z = ez; k.disp.h = t.h; k.disp.m = t.m; }
+      // サーバーから届いた位置は「少し前」の位置。通信のおくれの分だけコースにそって先へ進めて「今」いる所に表示する
+      const t = k.tgt, age = Math.min(1.2, (tnow - k.srvAt) / 1000 + NET.ow / 1000);
+      let ex, ez, ey = t.y || 0, dh = 0;
+      k.estT = k.srv && k.srv.t != null ? k.srv.t : null; // 今の進みぐあい（予想）
+      if (age > 0.12 && Math.abs(t.v) > 2 && !(f & (1 | 8 | 2048 | 4096 | 8192))) { // スピン・ストップ・救助・ぺちゃんこ・グライダー中はのばさない
+        const n0 = nearest(T, t.x, t.z, k.eseg == null ? null : k.eseg, 14); k.eseg = n0.i;
+        if (Math.abs(n0.lat) <= n0.hw) {
+          const along = t.v * (Math.sin(t.m) * n0.tx + Math.cos(t.m) * n0.tz), p = pointAtS(T, n0.s + along * age);
+          ex = p.x - p.tz * n0.lat; ez = p.z + p.tx * n0.lat; ey = p.gy + Math.max(0, ey - n0.gy);
+          if (k.estT != null) k.estT += along * age;
+          dh = angDiff(Math.atan2(p.tx, p.tz), Math.atan2(n0.tx, n0.tz)); // カーブの分だけ向きも回す
+        }
+      }
+      if (ex === undefined) { const a0 = Math.min(0.15, age); ex = t.x + Math.sin(t.m) * t.v * a0; ez = t.z + Math.cos(t.m) * t.v * a0; }
+      if (Math.hypot(ex - k.disp.x, ez - k.disp.z) > 20) { k.disp.x = ex; k.disp.z = ez; k.disp.h = t.h + dh; k.disp.m = t.m + dh; }
       const a = Math.min(1, dt * 14);
       k.disp.x += (ex - k.disp.x) * a; k.disp.z += (ez - k.disp.z) * a;
-      k.disp.h += angDiff(t.h, k.disp.h) * a;
-      k.disp.m += angDiff(t.m, k.disp.m) * a;
-      k.dy += ((t.y || 0) - k.dy) * a;
+      k.disp.h += angDiff(t.h + dh, k.disp.h) * a;
+      k.disp.m += angDiff(t.m + dh, k.disp.m) * a;
+      k.dy += (ey - k.dy) * a;
       k.v = t.v;
     }
     const rise = f & ~k.prevF, fall = k.prevF & ~f;
@@ -4423,6 +4456,7 @@ function updateGame(dt, now, tnow) {
     k.g.position.set(k.disp.x, k.dy, k.disp.z);
     // 坂ではカートを前後にかたむける
     const pn = nearest(T, k.disp.x, k.disp.z, k.pseg == null ? null : k.pseg, 14); k.pseg = pn.i;
+    k.dS = cutProgS(T, k.disp.x, k.disp.z, pn); // 画面に見えている場所（順位用）
     const pitchT = k.dy - pn.gy > 0.3 || Math.abs(pn.lat) > pn.hw + 1 ? 0 : -Math.atan(pn.sl * (Math.sin(k.disp.m) * pn.tx + Math.cos(k.disp.m) * pn.tz));
     k.pitch = (k.pitch || 0) + (pitchT - (k.pitch || 0)) * Math.min(1, dt * 10);
     k.g.rotation.order = 'YXZ';
@@ -4611,6 +4645,25 @@ function updateGame(dt, now, tnow) {
     sun.position.y += cm.gy;
   }
   renderHud(now);
+}
+// 画面で見たままの順位：ゴールした人はゴール順、ほかは「今」の進みぐあい（自分は自分の画面の位置）でならべる
+function localRanks() {
+  const G = game, me = G.me, list = [];
+  for (const k of G.karts.values()) {
+    if (!k.srv) continue;
+    if (k.srv.t == null) { for (const q of G.karts.values()) q.lr = 0; return; } // 古いサーバー → サーバーの順位をそのまま使う
+    const mine = k.id === socket.id;
+    let t = k.estT != null ? k.estT : k.srv.t;
+    if (mine && me) t = me.total;
+    else if (k.dS != null) { // 画面に見えている場所そのもので数える（何周目かは予想の進みぐあいから）
+      const L = G.T.L, ref = t;
+      t = ref - (((ref % L) + L) % L) + k.dS;
+      if (t - ref > L / 2) t -= L; else if (ref - t > L / 2) t += L;
+    }
+    list.push({ k, fin: !!k.srv.fin, p: k.srv.p, t });
+  }
+  list.sort((a, b) => a.fin && b.fin ? a.p - b.p : a.fin ? -1 : b.fin ? 1 : b.t - a.t);
+  list.forEach((e, i) => { e.k.lr = i + 1; });
 }
 // ===== ゴールしたあとの観戦 =====
 function specList() { return [...game.karts.values()].filter(k => k.id !== socket.id && k.srv).sort((a, b) => a.srv.p - b.srv.p); }
